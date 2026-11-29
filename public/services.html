@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>My Services | Capywait</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app-shell">
+    <div id="sidebar-mount"></div>
+    <div class="app-main">
+      <div id="header-mount"></div>
+
+      <main class="app-content">
+        <div class="card-header" style="margin-bottom:20px;">
+          <div>
+            <h2 class="card-title" style="font-size:20px;">My Services</h2>
+            <p class="card-subtitle">Manage all your active queues, operating hours, and shareable links.</p>
+          </div>
+          <a href="/create-service.html" class="btn btn-primary">+ Create Service</a>
+        </div>
+
+        <div id="services-grid" class="services-grid"></div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Edit Service Modal -->
+  <div class="modal-overlay" id="edit-modal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true">
+      <div class="modal-header">
+        <h3>Edit Service</h3>
+        <button type="button" class="modal-close" id="edit-modal-close" aria-label="Close">×</button>
+      </div>
+      <form id="edit-service-form" class="form-grid" style="gap:14px;">
+        <input type="hidden" id="edit-id">
+        <div class="form-group">
+          <label class="form-label" for="edit-name">Service Name</label>
+          <input id="edit-name" class="form-control" type="text" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="edit-category">Category</label>
+          <select id="edit-category" class="form-control" required>
+            <option value="Dental & Medical">Dental & Medical</option>
+            <option value="Salon & Spa">Salon & Spa</option>
+            <option value="School & Registrar">School & Registrar</option>
+            <option value="Government & Public Office">Government & Public Office</option>
+            <option value="Food & Cafe">Food & Cafe</option>
+            <option value="Banking & Finance">Banking & Finance</option>
+            <option value="Customer Support">Customer Support</option>
+            <option value="Repair & Auto">Repair & Auto</option>
+            <option value="Other">Other</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="edit-desc">
+            <span>Description</span>
+            <span class="char-count" id="edit-desc-counter">0/200</span>
+          </label>
+          <textarea id="edit-desc" class="form-control" maxlength="200" required></textarea>
+        </div>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label class="form-label" for="edit-open">Open Time</label>
+            <input id="edit-open" class="form-control" type="time" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="edit-close">Close Time</label>
+            <input id="edit-close" class="form-control" type="time" required>
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="edit-est">Est. Service Time (mins)</label>
+          <input id="edit-est" class="form-control" type="number" min="1" max="240" required>
+        </div>
+        <p class="message" id="edit-msg"></p>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" id="edit-cancel">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Changes</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+  <script>
+    (async () => {
+      const user = await window.CapyApp.initAuthLayout({
+        activePage: "services",
+        titleKey: "services_title",
+        fallbackTitle: "My Services"
+      });
+      if (!user) return;
+
+      const grid = document.getElementById("services-grid");
+      const editModal = document.getElementById("edit-modal");
+      const editForm = document.getElementById("edit-service-form");
+      const editMsg = document.getElementById("edit-msg");
+      const editDesc = document.getElementById("edit-desc");
+      const editDescCounter = document.getElementById("edit-desc-counter");
+      let servicesCache = [];
+
+      editDesc.addEventListener("input", () => {
+        editDescCounter.textContent = `${editDesc.value.length}/200`;
+      });
+
+      function closeEditModal() {
+        editModal.hidden = true;
+        editMsg.textContent = "";
+        editMsg.classList.remove("visible");
+      }
+
+      document.getElementById("edit-modal-close").addEventListener("click", closeEditModal);
+      document.getElementById("edit-cancel").addEventListener("click", closeEditModal);
+      editModal.addEventListener("click", (e) => { if (e.target === editModal) closeEditModal(); });
+
+      async function loadServices() {
+        const { services } = await window.CapyApp.api("/api/services");
+        servicesCache = services || [];
+
+        if (!servicesCache.length) {
+          grid.innerHTML = `
+            <div class="card empty-state" style="grid-column:1 / -1;">
+              <h3>No services yet</h3>
+              <p>Create your first queue service to start welcoming customers digitally.</p>
+              <a href="/create-service.html" class="btn btn-primary">+ Create Service →</a>
+            </div>
+          `;
+          return;
+        }
+
+        grid.innerHTML = servicesCache.map((s) => {
+          const isOpen = s.status === "open";
+          return `
+            <article class="card service-card" data-id="${s.id}">
+              <div class="service-card-top">
+                <div>
+                  <h3 class="card-title">${window.CapyApp.escapeHtml(s.name)}</h3>
+                  <p class="card-subtitle">${window.CapyApp.escapeHtml(s.category)}</p>
+                </div>
+                <span class="badge ${isOpen ? "badge-open" : "badge-paused"}">
+                  <span class="badge-dot"></span> ${isOpen ? "Open" : "Paused"}
+                </span>
+              </div>
+
+              <p style="margin:0;font-size:12.5px;color:var(--text-muted);line-height:1.5;">
+                ${window.CapyApp.escapeHtml(s.description)}
+              </p>
+
+              <div class="service-card-meta">
+                <span>${window.CapyApp.formatTime12h(s.openTime)} – ${window.CapyApp.formatTime12h(s.closeTime)}</span>
+                <span>•</span>
+                <span>${s.estServiceMinutes} mins / customer</span>
+              </div>
+
+              <div class="service-card-stats">
+                <div class="mini-stat">
+                  <strong>${s.nowServingNumber ? `#${s.nowServingNumber}` : "—"}</strong>
+                  <span>Now Serving</span>
+                </div>
+                <div class="mini-stat">
+                  <strong>${s.waitingCount}</strong>
+                  <span>Waiting</span>
+                </div>
+                <div class="mini-stat">
+                  <strong>${window.CapyApp.formatWait(s.estWaitMinutes)}</strong>
+                  <span>Est. Wait</span>
+                </div>
+              </div>
+
+              <div class="service-card-actions">
+                <a href="/dashboard.html?serviceId=${s.id}" class="btn btn-primary btn-sm">Open Dashboard</a>
+                <button type="button" class="btn btn-secondary btn-sm" data-action="copy" data-slug="${window.CapyApp.escapeHtml(s.slug)}">Copy Link</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-action="toggle" data-id="${s.id}" data-status="${s.status}">
+                  ${isOpen ? "Pause" : "Resume"}
+                </button>
+                <button type="button" class="btn btn-secondary btn-sm" data-action="edit" data-id="${s.id}">Edit</button>
+                <button type="button" class="btn btn-danger-outline btn-sm" data-action="delete" data-id="${s.id}">Delete</button>
+              </div>
+            </article>
+          `;
+        }).join("");
+      }
+
+      grid.addEventListener("click", async (e) => {
+        const btn = e.target.closest("button[data-action]");
+        if (!btn) return;
+
+        const action = btn.dataset.action;
+        const id = Number(btn.dataset.id);
+
+        if (action === "copy") {
+          const url = `${window.location.origin}/join.html?service=${encodeURIComponent(btn.dataset.slug)}`;
+          try {
+            await navigator.clipboard.writeText(url);
+            window.CapyApp.toast("Customer join link copied!", "success");
+          } catch (_) {
+            window.CapyApp.toast(url, "info");
+          }
+          return;
+        }
+
+        if (action === "toggle") {
+          const nextStatus = btn.dataset.status === "open" ? "paused" : "open";
+          try {
+            await window.CapyApp.api(`/api/services/${id}`, {
+              method: "PATCH",
+              body: { status: nextStatus }
+            });
+            window.CapyApp.toast(`Service ${nextStatus === "open" ? "resumed" : "paused"}.`, "info");
+            loadServices();
+          } catch (err) {
+            window.CapyApp.toast(err.message, "error");
+          }
+          return;
+        }
+
+        if (action === "edit") {
+          const svc = servicesCache.find((s) => s.id === id);
+          if (!svc) return;
+          document.getElementById("edit-id").value = svc.id;
+          document.getElementById("edit-name").value = svc.name;
+          document.getElementById("edit-category").value = svc.category;
+          editDesc.value = svc.description;
+          editDescCounter.textContent = `${svc.description.length}/200`;
+          document.getElementById("edit-open").value = svc.openTime;
+          document.getElementById("edit-close").value = svc.closeTime;
+          document.getElementById("edit-est").value = svc.estServiceMinutes;
+          editModal.hidden = false;
+          return;
+        }
+
+        if (action === "delete") {
+          const svc = servicesCache.find((s) => s.id === id);
+          const ok = await window.CapyApp.confirmModal({
+            title: "Delete Service?",
+            message: `Delete "${svc?.name || "this service"}" and all of its queue tickets permanently?`,
+            confirmText: "Delete Service",
+            danger: true
+          });
+          if (!ok) return;
+          try {
+            await window.CapyApp.api(`/api/services/${id}`, { method: "DELETE" });
+            window.CapyApp.toast("Service deleted.", "info");
+            loadServices();
+          } catch (err) {
+            window.CapyApp.toast(err.message, "error");
+          }
+        }
+      });
+
+      editForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        editMsg.classList.remove("visible");
+
+        const id = Number(document.getElementById("edit-id").value);
+        const body = {
+          name: document.getElementById("edit-name").value.trim(),
+          category: document.getElementById("edit-category").value,
+          description: editDesc.value.trim(),
+          openTime: document.getElementById("edit-open").value,
+          closeTime: document.getElementById("edit-close").value,
+          estServiceMinutes: Number(document.getElementById("edit-est").value)
+        };
+
+        if (body.closeTime <= body.openTime) {
+          editMsg.textContent = "Close time must be later than open time.";
+          editMsg.classList.add("visible");
+          return;
+        }
+
+        try {
+          await window.CapyApp.api(`/api/services/${id}`, { method: "PATCH", body });
+          closeEditModal();
+          window.CapyApp.toast("Service updated!", "success");
+          loadServices();
+        } catch (err) {
+          editMsg.textContent = err.message;
+          editMsg.classList.add("visible");
+        }
+      });
+
+      await loadServices();
+    })();
+  </script>
+</body>
+</html>

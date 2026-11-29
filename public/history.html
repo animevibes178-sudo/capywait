@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>History | Capywait</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app-shell">
+    <div id="sidebar-mount"></div>
+    <div class="app-main">
+      <div id="header-mount"></div>
+
+      <main class="app-content">
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title" style="font-size:20px;">Queue History</h2>
+              <p class="card-subtitle">Track served, waiting, skipped, and cancelled tickets with source, duration, and SMS delivery logs.</p>
+            </div>
+            <button type="button" class="btn btn-primary" id="btn-export-csv">Export CSV</button>
+          </div>
+
+          <div class="filter-bar">
+            <input id="filter-search" class="form-control" type="search" placeholder="Search customer, phone, or ticket #...">
+            <select id="filter-service" class="form-control">
+              <option value="">All Services</option>
+            </select>
+            <select id="filter-status" class="form-control">
+              <option value="all">All Statuses</option>
+              <option value="done">Done</option>
+              <option value="serving">Serving</option>
+              <option value="waiting">Waiting</option>
+              <option value="skipped">Skipped / No-Show</option>
+              <option value="cancelled">Cancelled / Left</option>
+            </select>
+          </div>
+
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Ticket #</th>
+                  <th>Customer</th>
+                  <th>Source</th>
+                  <th>Mobile</th>
+                  <th>Service</th>
+                  <th>Status</th>
+                  <th>SMS Delivery</th>
+                  <th>Duration</th>
+                  <th>Timestamp</th>
+                </tr>
+              </thead>
+              <tbody id="history-tbody">
+                <tr><td colspan="9" style="text-align:center;padding:28px;color:var(--text-muted);">Loading history...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+  <script>
+    (async () => {
+      const user = await window.CapyApp.initAuthLayout({
+        activePage: "history",
+        titleKey: "history_title",
+        fallbackTitle: "Queue History"
+      });
+      if (!user) return;
+
+      const searchInput = document.getElementById("filter-search");
+      const serviceSelect = document.getElementById("filter-service");
+      const statusSelect = document.getElementById("filter-status");
+      const tbody = document.getElementById("history-tbody");
+      let currentRows = [];
+
+      const { services } = await window.CapyApp.api("/api/services");
+      (services || []).forEach((s) => {
+        const opt = document.createElement("option");
+        opt.value = s.id;
+        opt.textContent = s.name;
+        serviceSelect.appendChild(opt);
+      });
+
+      function statusBadge(status) {
+        const labels = {
+          done: "Done",
+          serving: "Serving",
+          waiting: "Waiting",
+          skipped: "Skipped",
+          cancelled: "Cancelled"
+        };
+        return `<span class="badge badge-${status}"><span class="badge-dot"></span> ${labels[status] || status}</span>`;
+      }
+
+      function smsBadge(row) {
+        if (!row.smsAlertSent) {
+          return `<span class="badge badge-neutral">Pending</span>`;
+        }
+        const tip = window.CapyApp.escapeHtml(row.smsErrorDetail || row.smsMessage || "Alert logged");
+        if (row.smsDeliveryStatus === "sent") {
+          return `<span class="badge badge-open" title="${tip}">SMS Sent</span>`;
+        }
+        if (row.smsDeliveryStatus === "failed") {
+          return `<span class="badge badge-danger" title="${tip}">SMS Failed</span>`;
+        }
+        return `<span class="badge badge-blue" title="${tip}">In-App Demo</span>`;
+      }
+
+      function sourceBadge(source) {
+        return source === "walkin"
+          ? `<span class="badge badge-warning">Walk-in</span>`
+          : `<span class="badge badge-blue">QR</span>`;
+      }
+
+      async function loadHistory() {
+        const qs = new URLSearchParams();
+        if (serviceSelect.value) qs.set("serviceId", serviceSelect.value);
+        if (statusSelect.value && statusSelect.value !== "all") qs.set("status", statusSelect.value);
+        if (searchInput.value.trim()) qs.set("search", searchInput.value.trim());
+
+        try {
+          const { history } = await window.CapyApp.api(`/api/history?${qs.toString()}`);
+          currentRows = history || [];
+
+          if (!currentRows.length) {
+            tbody.innerHTML = `<tr><td colspan="9" style="text-align:center;padding:30px;color:var(--text-muted);">No tickets match your current filters.</td></tr>`;
+            return;
+          }
+
+          tbody.innerHTML = currentRows.map((row) => `
+            <tr>
+              <td><strong>#${row.ticketNumber}</strong></td>
+              <td><strong>${window.CapyApp.escapeHtml(row.customerName)}</strong></td>
+              <td>${sourceBadge(row.source)}</td>
+              <td>${window.CapyApp.escapeHtml(row.phone || "—")}</td>
+              <td>${window.CapyApp.escapeHtml(row.serviceName)}</td>
+              <td>${statusBadge(row.status)}</td>
+              <td>${smsBadge(row)}</td>
+              <td>${row.actualDurationMin !== null ? `${row.actualDurationMin}m` : (row.waitMinutes !== null ? window.CapyApp.formatWait(row.waitMinutes) : "—")}</td>
+              <td>${window.CapyApp.escapeHtml(window.CapyApp.formatDateTime(row.completedAt || row.startedAt || row.calledAt || row.createdAt))}</td>
+            </tr>
+          `).join("");
+        } catch (err) {
+          window.CapyApp.toast(err.message, "error");
+        }
+      }
+
+      let debounceTimer = null;
+      searchInput.addEventListener("input", () => {
+        clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(loadHistory, 220);
+      });
+      serviceSelect.addEventListener("change", loadHistory);
+      statusSelect.addEventListener("change", loadHistory);
+
+      document.getElementById("btn-export-csv").addEventListener("click", () => {
+        if (!currentRows.length) {
+          window.CapyApp.toast("No records to export.", "info");
+          return;
+        }
+        const csvEscape = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+        const headers = ["Ticket #", "Customer", "Source", "Mobile", "Service", "Status", "SMS Delivery", "Duration (mins)", "Timestamp"];
+        const lines = [
+          headers.map(csvEscape).join(","),
+          ...currentRows.map((r) => [
+            `#${r.ticketNumber}`,
+            r.customerName,
+            r.source === "walkin" ? "Walk-in" : "QR",
+            r.phone || "",
+            r.serviceName,
+            r.status,
+            r.smsDeliveryStatus || (r.smsAlertSent ? "demo" : "pending"),
+            r.actualDurationMin !== null ? r.actualDurationMin : "",
+            r.completedAt || r.startedAt || r.calledAt || r.createdAt
+          ].map(csvEscape).join(","))
+        ];
+        const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `capywait-history-${new Date().toISOString().slice(0, 10)}.csv`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        window.CapyApp.toast("History exported as CSV!", "success");
+      });
+
+      await loadHistory();
+    })();
+  </script>
+</body>
+</html>

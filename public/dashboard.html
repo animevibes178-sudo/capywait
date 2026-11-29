@@ -1,0 +1,1048 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dashboard | Capywait</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <div id="sidebar-mount"></div>
+    <div class="app-main">
+      <div id="header-mount"></div>
+
+      <main class="app-content">
+        <div id="empty-services-card" class="card empty-state" hidden>
+          <h3>Create your first queue service</h3>
+          <p>Set up a service to generate your scannable QR code and manage customers live.</p>
+          <a href="/create-service.html" class="btn btn-primary">+ Create New Service →</a>
+        </div>
+
+        <div id="dashboard-body" hidden>
+          <!-- Top Service Status Banner -->
+          <section class="status-banner" id="status-banner">
+            <div class="status-banner-left">
+              <h2 id="banner-heading">Your Service is Running</h2>
+              <div class="status-banner-meta">
+                <span id="banner-service-name">Loading...</span>
+                <span>·</span>
+                <span id="banner-schedule">Open · 8:00 AM - 5:00 PM · Est. 15 mins</span>
+              </div>
+            </div>
+            <div class="status-banner-right">
+              <a href="/billing.html" class="sub-pill" id="sub-status-pill" title="Manage your Capywait plan">
+                <span class="badge-dot"></span>
+                <span id="sub-status-text">1-Day Trial</span>
+              </a>
+              <a href="/settings.html#sms" class="sms-mode-pill" id="sms-mode-pill" title="Configure Real SMS Gateway in Settings">
+                <span class="badge-dot"></span>
+                <span id="sms-mode-text">SMS: Demo Mode</span>
+              </a>
+              <select class="service-select" id="service-selector" aria-label="Select service"></select>
+              <button type="button" class="banner-toggle-btn" id="toggle-status-btn">Pause Queue</button>
+            </div>
+          </section>
+
+          <div class="dashboard-grid">
+            <!-- Left Column: Live Queue Control -->
+            <div class="dashboard-col">
+              <section class="card">
+                <div class="card-header">
+                  <div>
+                    <h3 class="card-title">Live Queue Control</h3>
+                    <p class="card-subtitle">Auto-updates every 3 seconds as customers join</p>
+                  </div>
+                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                    <span class="badge badge-neutral" id="avg-today-pill" hidden>Avg today: —</span>
+                    <span class="badge badge-open" id="live-status-badge"><span class="badge-dot"></span> Open</span>
+                  </div>
+                </div>
+
+                <div class="now-serving-box">
+                  <div class="now-serving-label">Now Serving</div>
+                  <div class="now-serving-number" id="now-serving-number">—</div>
+                  <div class="now-serving-customer" id="now-serving-name">No customer currently at counter</div>
+                  <div class="now-serving-phone" id="now-serving-phone"></div>
+
+                  <!-- Live Ticking Timer (Normal / Paused / Overtime) -->
+                  <div class="serving-timer-pill" id="serving-timer-pill" hidden>
+                    <span class="serving-timer-dot" aria-hidden="true"></span>
+                    <span id="serving-timer-text">Serving: 00:00 · ~15 min left</span>
+                  </div>
+
+                  <!-- Contextual Paused / Overtime Quick Actions -->
+                  <div class="timer-state-actions" id="timer-paused-actions" hidden>
+                    <button type="button" class="btn btn-primary btn-sm" id="btn-start-timer">▶ Start Timer</button>
+                  </div>
+                  <div class="timer-state-actions" id="timer-overtime-actions" hidden>
+                    <button type="button" class="btn btn-warning-outline btn-sm" data-delta="5">+5m Extend</button>
+                    <button type="button" class="btn btn-warning-outline btn-sm" data-delta="10">+10m Extend</button>
+                  </div>
+
+                  <!-- Compact Hybrid Client Time Control -->
+                  <div class="client-time-panel" id="client-time-panel" hidden>
+                    <div class="client-time-header">
+                      <span>Client Time Control</span>
+                      <span id="client-target-label">Target: 15 min</span>
+                    </div>
+
+                    <div class="time-chips-row" id="time-preset-chips">
+                      <button type="button" class="time-chip" data-preset="default">Default</button>
+                      <button type="button" class="time-chip" data-preset="5">5m</button>
+                      <button type="button" class="time-chip" data-preset="10">10m</button>
+                      <button type="button" class="time-chip" data-preset="15">15m</button>
+                      <button type="button" class="time-chip" data-preset="20">20m</button>
+                      <button type="button" class="time-chip" data-preset="30">30m</button>
+                      <button type="button" class="time-chip" data-preset="45">45m</button>
+                      <div class="time-custom-inline">
+                        <input type="number" id="custom-min-input" min="1" max="240" placeholder="Min" aria-label="Custom minutes">
+                        <button type="button" class="time-chip" id="btn-set-custom-min">Set</button>
+                      </div>
+                    </div>
+
+                    <div class="time-nudges-row">
+                      <button type="button" class="btn btn-secondary btn-sm" id="btn-nudge-minus">-5m</button>
+                      <button type="button" class="btn btn-secondary btn-sm" id="btn-nudge-plus">+5m</button>
+                      <button type="button" class="btn btn-secondary btn-sm" id="btn-toggle-pause">⏸ Pause Timer</button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Optional Pre-Set Time Before Calling Next -->
+                <div class="pre-call-row">
+                  <label for="pre-call-select">Next client time:</label>
+                  <select id="pre-call-select" class="pre-call-select" aria-label="Next client estimated time">
+                    <option value="default">Service Default (15m)</option>
+                    <option value="5">5 mins</option>
+                    <option value="10">10 mins</option>
+                    <option value="15">15 mins</option>
+                    <option value="20">20 mins</option>
+                    <option value="30">30 mins</option>
+                    <option value="45">45 mins</option>
+                    <option value="custom">Custom minutes...</option>
+                    <option value="paused">Wait for arrival (paused)</option>
+                  </select>
+                  <input type="number" id="pre-call-custom-input" class="pre-call-custom" min="1" max="240" placeholder="Mins" hidden aria-label="Custom next client minutes">
+                </div>
+
+                <div class="queue-controls">
+                  <button type="button" class="btn btn-success btn-lg" id="btn-mark-done">✓ Mark as Done</button>
+                  <button type="button" class="btn btn-primary btn-lg" id="btn-call-next">→ Call Next</button>
+                  <button type="button" class="btn btn-secondary" id="btn-notify-next">🔔 Notify Next</button>
+                  <button type="button" class="btn btn-warning-outline" id="btn-skip">Skip / No-Show</button>
+                </div>
+
+                <div class="stat-tiles">
+                  <div class="stat-tile">
+                    <div class="stat-tile-value blue" id="stat-waiting">0</div>
+                    <div class="stat-tile-label">People Waiting</div>
+                  </div>
+                  <div class="stat-tile">
+                    <div class="stat-tile-value amber" id="stat-wait-time">0 min</div>
+                    <div class="stat-tile-label">Next Est. Wait</div>
+                  </div>
+                  <div class="stat-tile">
+                    <div class="stat-tile-value green" id="stat-served">0</div>
+                    <div class="stat-tile-label">Served Today</div>
+                  </div>
+                </div>
+
+                <div class="card-header" style="margin-bottom:10px;">
+                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                    <h4 class="card-title" style="font-size:14.5px;">Upcoming Waiting Queue</h4>
+                    <span class="badge badge-neutral" id="waiting-count-pill">0 in line</span>
+                  </div>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btn-open-walkin">+ Add Walk-in</button>
+                </div>
+                <div class="queue-list" id="waiting-list"></div>
+              </section>
+            </div>
+
+            <!-- Right Column: Scan to Join QR + Quick Actions + About -->
+            <div class="dashboard-col">
+              <section class="card" style="min-width:0;">
+                <div class="card-header">
+                  <div>
+                    <h3 class="card-title">Scan to Join Queue</h3>
+                    <p class="card-subtitle">Zero-login mobile ticket page for customers</p>
+                  </div>
+                </div>
+
+                <div class="qr-preview-box">
+                  <div class="qr-img-frame">
+                    <img id="qrImage" width="220" height="220" alt="Scan to Join Queue" hidden>
+                    <div id="qr-loading" class="qr-fallback">Generating QR code...</div>
+                    <div id="qr-error" class="qr-fallback" hidden>
+                      Could not load QR image.<br>
+                      <button type="button" class="btn btn-secondary btn-sm" id="btn-retry-qr" style="margin-top:8px;">Retry</button>
+                    </div>
+                  </div>
+                  <div class="qr-caption" id="qr-service-label">Capywait Queue</div>
+                  <div id="qr-origin-badge" class="qr-origin-pill badge-blue" title="Origin encoded in QR code">
+                    <span class="badge-dot"></span>
+                    <span class="qr-origin-pill-text" id="qr-origin-text">Detecting QR URL...</span>
+                  </div>
+                </div>
+
+                <div class="share-link-row">
+                  <input type="text" class="share-link-input" id="share-link-input" readonly aria-label="Customer join URL">
+                  <button type="button" class="btn btn-secondary btn-sm" id="btn-copy-link">Copy</button>
+                </div>
+
+                <div class="qr-actions">
+                  <button type="button" class="btn btn-secondary" id="btn-share-link">Share Link</button>
+                  <button type="button" class="btn btn-primary" id="btn-download-pdf">Download PDF</button>
+                </div>
+
+                <div style="margin-top:10px;text-align:center;">
+                  <a id="open-customer-preview" href="#" target="_blank" rel="noopener" class="text-link" style="font-size:12px;">Open customer mobile view ↗</a>
+                </div>
+              </section>
+
+              <section class="card">
+                <div class="card-header" style="margin-bottom:12px;">
+                  <h3 class="card-title">Quick Actions</h3>
+                </div>
+                <div class="quick-actions-list">
+                  <a href="/create-service.html" class="btn btn-primary btn-block">+ Create New Service</a>
+                  <a href="/services.html" class="btn btn-secondary btn-block">View My Services</a>
+                  <a href="/settings.html#sms" class="btn btn-secondary btn-block">SMS Gateway Settings</a>
+                </div>
+              </section>
+
+              <section class="card">
+                <div class="card-header" style="margin-bottom:8px;">
+                  <h3 class="card-title">About Capywait</h3>
+                </div>
+                <p style="margin:0 0 12px;font-size:12.5px;color:var(--text-muted);line-height:1.55;">
+                  Skip the line, not the moment. Let customers scan a QR code, track live wait times on their phone, and receive automatic SMS alerts when they are next or ~5 mins away.
+                </p>
+                <a href="/about.html" class="text-link" style="font-size:12.5px;padding:0;">Learn how Capywait works →</a>
+              </section>
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Add Walk-in Customer Modal -->
+  <div class="modal-overlay" id="walkin-modal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true">
+      <div class="modal-header">
+        <h3>Add Walk-in Customer</h3>
+        <button type="button" class="modal-close" id="walkin-close" aria-label="Close">×</button>
+      </div>
+      <form id="walkin-form" class="form-grid" style="gap:14px;" novalidate>
+        <div class="form-group">
+          <label class="form-label" for="walkin-name"><span>Customer Name <span class="req">*</span></span></label>
+          <input id="walkin-name" class="form-control" type="text" placeholder="e.g. Pedro Santos" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="walkin-phone"><span>Mobile Number (Optional — for SMS alerts)</span></label>
+          <input id="walkin-phone" class="form-control" type="tel" placeholder="e.g. 0917 123 4567 (leave blank if no phone)">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="walkin-est"><span>Custom Est. Minutes (Optional)</span></label>
+          <input id="walkin-est" class="form-control" type="number" min="1" max="240" placeholder="Leave blank to use service default">
+        </div>
+        <p class="message" id="walkin-msg"></p>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" id="walkin-cancel">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="walkin-submit">Add to Queue →</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+  <script>
+    (async () => {
+      const user = await window.CapyApp.initAuthLayout({
+        activePage: "home",
+        titleKey: "dashboard_title",
+        fallbackTitle: "Dashboard"
+      });
+      if (!user) return;
+
+      const params = new URLSearchParams(window.location.search);
+      let services = [];
+      let activeServiceId = params.get("serviceId") ? Number(params.get("serviceId")) : null;
+      let currentQueueState = null;
+      let lastQrUrl = "";
+      let pollTimer = null;
+      let liveTickTimer = null;
+
+      const emptyCard = document.getElementById("empty-services-card");
+      const dashboardBody = document.getElementById("dashboard-body");
+      const serviceSelector = document.getElementById("service-selector");
+      const statusBanner = document.getElementById("status-banner");
+      const bannerHeading = document.getElementById("banner-heading");
+      const bannerServiceName = document.getElementById("banner-service-name");
+      const bannerSchedule = document.getElementById("banner-schedule");
+      const subStatusPill = document.getElementById("sub-status-pill");
+      const subStatusText = document.getElementById("sub-status-text");
+      const smsModePill = document.getElementById("sms-mode-pill");
+      const smsModeText = document.getElementById("sms-mode-text");
+
+      function renderSubscriptionPill(sub) {
+        if (!sub || !subStatusPill || !subStatusText) return;
+        if (sub.isExpired) {
+          subStatusPill.className = "sub-pill expired";
+          subStatusText.textContent = "Trial Expired · Upgrade";
+        } else if (sub.plan === "monthly") {
+          subStatusPill.className = "sub-pill pro";
+          subStatusText.textContent = "Pro Monthly";
+        } else if (sub.plan === "yearly") {
+          subStatusPill.className = "sub-pill pro";
+          subStatusText.textContent = "Pro Yearly";
+        } else {
+          const isLow = sub.remainingMs < 4 * 60 * 60 * 1000;
+          subStatusPill.className = `sub-pill ${isLow ? "trial-low" : ""}`;
+          subStatusText.textContent = `1-Day Trial · ${window.CapyApp.formatRemainingTime(sub.remainingMs)}`;
+        }
+      }
+      renderSubscriptionPill(user.subscription);
+      const toggleStatusBtn = document.getElementById("toggle-status-btn");
+      const liveStatusBadge = document.getElementById("live-status-badge");
+      const avgTodayPill = document.getElementById("avg-today-pill");
+
+      const nowServingNumber = document.getElementById("now-serving-number");
+      const nowServingName = document.getElementById("now-serving-name");
+      const nowServingPhone = document.getElementById("now-serving-phone");
+      const servingTimerPill = document.getElementById("serving-timer-pill");
+      const servingTimerText = document.getElementById("serving-timer-text");
+      const timerPausedActions = document.getElementById("timer-paused-actions");
+      const timerOvertimeActions = document.getElementById("timer-overtime-actions");
+      const clientTimePanel = document.getElementById("client-time-panel");
+      const clientTargetLabel = document.getElementById("client-target-label");
+      const customMinInput = document.getElementById("custom-min-input");
+      const btnTogglePause = document.getElementById("btn-toggle-pause");
+
+      const preCallSelect = document.getElementById("pre-call-select");
+      const preCallCustomInput = document.getElementById("pre-call-custom-input");
+
+      const statWaiting = document.getElementById("stat-waiting");
+      const statWaitTime = document.getElementById("stat-wait-time");
+      const statServed = document.getElementById("stat-served");
+      const waitingCountPill = document.getElementById("waiting-count-pill");
+      const waitingList = document.getElementById("waiting-list");
+
+      const btnMarkDone = document.getElementById("btn-mark-done");
+      const btnCallNext = document.getElementById("btn-call-next");
+      const btnNotifyNext = document.getElementById("btn-notify-next");
+      const btnSkip = document.getElementById("btn-skip");
+
+      const qrImage = document.getElementById("qrImage");
+      const qrLoading = document.getElementById("qr-loading");
+      const qrError = document.getElementById("qr-error");
+      const btnRetryQr = document.getElementById("btn-retry-qr");
+      const qrServiceLabel = document.getElementById("qr-service-label");
+      const qrOriginBadge = document.getElementById("qr-origin-badge");
+      const qrOriginText = document.getElementById("qr-origin-text");
+      const shareLinkInput = document.getElementById("share-link-input");
+      const openCustomerPreview = document.getElementById("open-customer-preview");
+
+      const walkinModal = document.getElementById("walkin-modal");
+      const walkinForm = document.getElementById("walkin-form");
+      const walkinMsg = document.getElementById("walkin-msg");
+
+      let networkInfo = { lanUrl: null };
+      try {
+        networkInfo = await window.CapyApp.api("/api/network-info");
+      } catch (_) {}
+
+      function getQrBaseOrigin() {
+        const host = window.location.hostname;
+        const isLocalhost = host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]";
+        if (isLocalhost && networkInfo && networkInfo.lanUrl) {
+          return { origin: networkInfo.lanUrl, label: `Wi-Fi QR: ${networkInfo.lanUrl}`, isLanSwap: true };
+        }
+        return { origin: window.location.origin, label: `QR: ${window.location.origin}`, isLanSwap: false };
+      }
+
+      function buildJoinUrl(slug) {
+        const { origin } = getQrBaseOrigin();
+        return `${origin}/join.html?service=${encodeURIComponent(slug)}`;
+      }
+
+      function formatMmSs(totalSec) {
+        const s = Math.max(0, Math.floor(totalSec));
+        const mins = Math.floor(s / 60);
+        const secs = s % 60;
+        return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+      }
+
+      function updateServingTimerTick() {
+        if (!currentQueueState || !currentQueueState.nowServing) {
+          servingTimerPill.hidden = true;
+          timerPausedActions.hidden = true;
+          timerOvertimeActions.hidden = true;
+          clientTimePanel.hidden = true;
+          return;
+        }
+
+        const ticket = currentQueueState.nowServing;
+        const defaultEst = currentQueueState.service.estServiceMinutes || 15;
+        const baseMin = ticket.customEstMinutes !== null && ticket.customEstMinutes !== undefined
+          ? ticket.customEstMinutes
+          : defaultEst;
+        const targetMin = Math.max(1, baseMin + (ticket.extraMinutes || 0));
+        const isPaused = Boolean(ticket.timerPaused);
+        const pausedElapsed = Math.max(0, ticket.pausedElapsedSec || 0);
+
+        let elapsedSec = pausedElapsed;
+        if (!isPaused) {
+          const startedIso = currentQueueState.currentServingStartedAt || ticket.startedAt || ticket.calledAt;
+          const startedMs = startedIso ? Date.parse(startedIso) : NaN;
+          if (Number.isFinite(startedMs)) {
+            elapsedSec = pausedElapsed + Math.max(0, Math.floor((Date.now() - startedMs) / 1000));
+          }
+        }
+
+        const remainingSec = (targetMin * 60) - elapsedSec;
+        const isOvertime = remainingSec < 0;
+        const overtimeMin = isOvertime ? Math.ceil(Math.abs(remainingSec) / 60) : 0;
+        const remainingMin = isOvertime ? 1 : Math.max(1, Math.ceil(remainingSec / 60));
+
+        servingTimerPill.hidden = false;
+        clientTimePanel.hidden = false;
+        clientTargetLabel.textContent = `Target: ${targetMin} min`;
+
+        if (isPaused) {
+          servingTimerPill.className = "serving-timer-pill paused";
+          servingTimerText.textContent = elapsedSec > 0
+            ? `Timer Paused (${formatMmSs(elapsedSec)} elapsed · Target: ${targetMin} min)`
+            : `Waiting for customer · Timer Paused (Target: ${targetMin} min)`;
+          timerPausedActions.hidden = false;
+          timerOvertimeActions.hidden = true;
+          btnTogglePause.textContent = "▶ Resume Timer";
+        } else if (isOvertime) {
+          servingTimerPill.className = "serving-timer-pill overtime";
+          servingTimerText.textContent = `Overtime +${overtimeMin} min (${formatMmSs(elapsedSec)} elapsed · Target: ${targetMin} min)`;
+          timerPausedActions.hidden = true;
+          timerOvertimeActions.hidden = false;
+          btnTogglePause.textContent = "⏸ Pause Timer";
+        } else {
+          servingTimerPill.className = "serving-timer-pill";
+          servingTimerText.textContent = `Serving: ${formatMmSs(elapsedSec)} · ~${remainingMin} min left (Target: ${targetMin} min)`;
+          timerPausedActions.hidden = true;
+          timerOvertimeActions.hidden = true;
+          btnTogglePause.textContent = "⏸ Pause Timer";
+        }
+
+        const liveNextWait = remainingMin + (currentQueueState.waitingCount * defaultEst);
+        statWaitTime.textContent = window.CapyApp.formatWait(liveNextWait, true);
+      }
+
+      qrImage.addEventListener("load", () => {
+        qrLoading.hidden = true;
+        qrError.hidden = true;
+        qrImage.hidden = false;
+      });
+
+      qrImage.addEventListener("error", () => {
+        qrLoading.hidden = true;
+        qrImage.hidden = true;
+        qrError.hidden = false;
+      });
+
+      btnRetryQr.addEventListener("click", () => {
+        if (!lastQrUrl) return;
+        qrError.hidden = true;
+        qrLoading.hidden = false;
+        qrImage.src = `/api/qr?text=${encodeURIComponent(lastQrUrl)}&_t=${Date.now()}`;
+      });
+
+      function renderQrCode(joinUrl, serviceName) {
+        const { label, isLanSwap } = getQrBaseOrigin();
+        if (qrOriginText) qrOriginText.textContent = label;
+        if (qrOriginBadge) {
+          qrOriginBadge.className = `qr-origin-pill ${isLanSwap ? "badge-open" : "badge-blue"}`;
+          qrOriginBadge.title = `Encoded QR URL: ${joinUrl}`;
+        }
+
+        qrServiceLabel.textContent = serviceName;
+
+        if (lastQrUrl === joinUrl) return;
+        lastQrUrl = joinUrl;
+        shareLinkInput.value = joinUrl;
+        openCustomerPreview.href = joinUrl;
+
+        qrError.hidden = true;
+        qrLoading.hidden = false;
+        qrImage.hidden = true;
+        qrImage.src = `/api/qr?text=${encodeURIComponent(joinUrl)}`;
+      }
+
+      async function loadServices() {
+        const data = await window.CapyApp.api("/api/services");
+        services = data.services || [];
+
+        if (!services.length) {
+          emptyCard.hidden = false;
+          dashboardBody.hidden = true;
+          return false;
+        }
+
+        emptyCard.hidden = true;
+        dashboardBody.hidden = false;
+
+        if (!activeServiceId || !services.some((s) => s.id === activeServiceId)) {
+          activeServiceId = services[0].id;
+        }
+
+        serviceSelector.innerHTML = services.map((s) =>
+          `<option value="${s.id}" ${s.id === activeServiceId ? "selected" : ""}>${window.CapyApp.escapeHtml(s.name)}</option>`
+        ).join("");
+
+        return true;
+      }
+
+      function highlightActivePresetChip(state) {
+        const chips = document.querySelectorAll("#time-preset-chips .time-chip[data-preset]");
+        const ticket = state.nowServing;
+        if (!ticket) return;
+        const isDefault = ticket.customEstMinutes === null && !ticket.extraMinutes;
+        const effectiveTarget = state.currentTargetMinutes;
+
+        chips.forEach((chip) => {
+          const p = chip.dataset.preset;
+          if (p === "default") {
+            chip.classList.toggle("active", isDefault);
+          } else {
+            chip.classList.toggle("active", !isDefault && Number(p) === effectiveTarget);
+          }
+        });
+      }
+
+      function renderQueueState(state) {
+        currentQueueState = state;
+        const { service, nowServing, waiting, waitingCount, servedToday, avgActualMinutesToday, estWaitMinutes, smsMode } = state;
+        const isOpen = service.status === "open";
+
+        statusBanner.classList.toggle("paused", !isOpen);
+        bannerHeading.textContent = isOpen
+          ? (nowServing || waitingCount > 0 ? "Your Service is Running" : "Your Service is Ready!")
+          : "Your Service is Paused";
+        bannerServiceName.textContent = service.name;
+        bannerSchedule.textContent = `${isOpen ? "Open" : "Paused"} · ${window.CapyApp.formatTime12h(service.openTime)} - ${window.CapyApp.formatTime12h(service.closeTime)} · Default ${service.estServiceMinutes} mins`;
+        toggleStatusBtn.textContent = isOpen ? "Pause Queue" : "Resume Queue";
+
+        if (smsMode) {
+          smsModeText.textContent = `SMS: ${smsMode.label}`;
+          smsModePill.classList.toggle("live", Boolean(smsMode.isRealSms));
+        }
+
+        // Update Service Default option label in pre-call dropdown
+        const defaultOpt = preCallSelect.querySelector('option[value="default"]');
+        if (defaultOpt) {
+          defaultOpt.textContent = `Service Default (${service.estServiceMinutes}m)`;
+        }
+
+        liveStatusBadge.className = `badge ${isOpen ? "badge-open" : "badge-paused"}`;
+        liveStatusBadge.innerHTML = `<span class="badge-dot"></span> ${isOpen ? "Open" : "Paused"}`;
+
+        if (avgActualMinutesToday !== null && avgActualMinutesToday !== undefined) {
+          avgTodayPill.hidden = false;
+          avgTodayPill.textContent = `Avg today: ${avgActualMinutesToday} min`;
+        } else {
+          avgTodayPill.hidden = true;
+        }
+
+        if (nowServing) {
+          nowServingNumber.textContent = `#${nowServing.ticketNumber}`;
+          nowServingName.innerHTML = `${window.CapyApp.escapeHtml(nowServing.customerName)}${nowServing.source === "walkin" ? ` <span class="badge badge-neutral" style="font-size:10px;padding:2px 7px;vertical-align:middle;">Walk-in</span>` : ""}`;
+          nowServingPhone.textContent = nowServing.phone || "No mobile number (walk-in)";
+          highlightActivePresetChip(state);
+        } else {
+          nowServingNumber.textContent = "—";
+          nowServingName.textContent = "No customer currently being served";
+          nowServingPhone.textContent = waitingCount > 0 ? "Click Call Next to serve the next customer" : "Waiting for customers to scan & join";
+        }
+
+        updateServingTimerTick();
+
+        btnMarkDone.disabled = !nowServing;
+        btnSkip.disabled = !nowServing;
+        btnNotifyNext.disabled = waitingCount === 0;
+        btnCallNext.disabled = waitingCount === 0 && !nowServing;
+
+        statWaiting.textContent = String(waitingCount);
+        statWaitTime.textContent = estWaitMinutes > 0
+          ? window.CapyApp.formatWait(estWaitMinutes, true)
+          : "0 min";
+        statServed.textContent = String(servedToday);
+        waitingCountPill.textContent = `${waitingCount} in line`;
+
+        if (!waiting.length) {
+          waitingList.innerHTML = `<div class="empty-state" style="padding:20px 10px;"><p style="margin:0;">No customers waiting in line right now.</p></div>`;
+        } else {
+          waitingList.innerHTML = waiting.map((ticket, index) => {
+            const ticketEst = ticket.estWaitMinutes !== undefined
+              ? ticket.estWaitMinutes
+              : (index + (nowServing ? 1 : 0)) * service.estServiceMinutes;
+            return `
+              <div class="queue-item">
+                <div class="queue-item-left">
+                  <div class="queue-num-pill">#${ticket.ticketNumber}</div>
+                  <div style="min-width:0;">
+                    <div class="queue-item-name">
+                      ${window.CapyApp.escapeHtml(ticket.customerName)}
+                      ${index === 0 ? `<span class="badge badge-warning" style="margin-left:6px;padding:2px 8px;font-size:10px;">NEXT</span>` : ""}
+                      ${ticket.source === "walkin" ? `<span class="badge badge-neutral" style="margin-left:4px;padding:2px 7px;font-size:10px;">Walk-in</span>` : ""}
+                    </div>
+                    <div class="queue-item-phone">${window.CapyApp.escapeHtml(ticket.phone || "No phone number")}${ticket.customEstMinutes ? ` · Est. ${ticket.customEstMinutes}m` : ""}</div>
+                  </div>
+                </div>
+                <div class="queue-item-right">
+                  ${ticket.smsAlertSent ? `<span class="badge badge-blue">Alert Sent</span>` : ""}
+                  <span class="badge badge-neutral">${ticketEst > 0 ? window.CapyApp.formatWait(ticketEst, true) : "Next"}</span>
+                </div>
+              </div>
+            `;
+          }).join("");
+        }
+
+        const joinUrl = buildJoinUrl(service.slug);
+        renderQrCode(joinUrl, service.name);
+      }
+
+      async function fetchActiveQueue() {
+        if (!activeServiceId) return;
+        try {
+          const state = await window.CapyApp.api(`/api/services/${activeServiceId}`);
+          renderQueueState(state);
+        } catch (err) {
+          console.error(err);
+        }
+      }
+
+      // ===================================================================
+      // Live Client Time Controls (PATCH /api/services/:id/current-time)
+      // ===================================================================
+      async function patchCurrentTime(payload, toastMessage) {
+        if (!activeServiceId || !currentQueueState?.nowServing) return;
+        try {
+          const updated = await window.CapyApp.api(`/api/services/${activeServiceId}/current-time`, {
+            method: "PATCH",
+            body: payload
+          });
+          renderQueueState(updated);
+          if (toastMessage) window.CapyApp.toast(toastMessage, "info");
+          if (updated.alertsTriggered && updated.alertsTriggered.length) {
+            window.CapyApp.toast("Updated wait time triggered an upcoming customer alert!", "success");
+          }
+        } catch (err) {
+          window.CapyApp.toast(err.message, "error");
+        }
+      }
+
+      document.getElementById("time-preset-chips").addEventListener("click", (e) => {
+        const chip = e.target.closest(".time-chip[data-preset]");
+        if (!chip) return;
+        const val = chip.dataset.preset;
+        if (val === "default") {
+          patchCurrentTime({ customEstMinutes: null }, "Reset client timer to service default.");
+        } else {
+          patchCurrentTime({ customEstMinutes: Number(val) }, `Client target set to ${val} mins.`);
+        }
+      });
+
+      document.getElementById("btn-set-custom-min").addEventListener("click", () => {
+        const val = Number(customMinInput.value);
+        if (!Number.isFinite(val) || val < 1 || val > 240) {
+          window.CapyApp.toast("Enter a valid minute value (1–240).", "error");
+          return;
+        }
+        customMinInput.value = "";
+        patchCurrentTime({ customEstMinutes: Math.round(val) }, `Client target set to ${Math.round(val)} mins.`);
+      });
+
+      document.getElementById("btn-nudge-minus").addEventListener("click", () => {
+        patchCurrentTime({ deltaMinutes: -5 }, "Shortened client target by 5 mins.");
+      });
+
+      document.getElementById("btn-nudge-plus").addEventListener("click", () => {
+        patchCurrentTime({ deltaMinutes: 5 }, "Extended client target by 5 mins.");
+      });
+
+      btnTogglePause.addEventListener("click", () => {
+        if (!currentQueueState?.nowServing) return;
+        const willPause = !currentQueueState.nowServing.timerPaused;
+        patchCurrentTime({ paused: willPause }, willPause ? "Client timer paused." : "Client timer resumed.");
+      });
+
+      document.getElementById("btn-start-timer").addEventListener("click", () => {
+        patchCurrentTime({ paused: false }, "Timer started!");
+      });
+
+      timerOvertimeActions.addEventListener("click", (e) => {
+        const btn = e.target.closest("button[data-delta]");
+        if (!btn) return;
+        const d = Number(btn.dataset.delta);
+        patchCurrentTime({ deltaMinutes: d }, `Extended client timer by +${d} mins.`);
+      });
+
+      preCallSelect.addEventListener("change", () => {
+        preCallCustomInput.hidden = preCallSelect.value !== "custom";
+        if (!preCallCustomInput.hidden) preCallCustomInput.focus();
+      });
+
+      // ===================================================================
+      // Walk-in Modal
+      // ===================================================================
+      function closeWalkinModal() {
+        walkinModal.hidden = true;
+        walkinForm.reset();
+        walkinMsg.textContent = "";
+        walkinMsg.classList.remove("visible");
+      }
+
+      document.getElementById("btn-open-walkin").addEventListener("click", () => {
+        walkinModal.hidden = false;
+        document.getElementById("walkin-name").focus();
+      });
+      document.getElementById("walkin-close").addEventListener("click", closeWalkinModal);
+      document.getElementById("walkin-cancel").addEventListener("click", closeWalkinModal);
+      walkinModal.addEventListener("click", (e) => { if (e.target === walkinModal) closeWalkinModal(); });
+
+      walkinForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        walkinMsg.classList.remove("visible");
+
+        const customerName = document.getElementById("walkin-name").value.trim();
+        const mobileNumber = document.getElementById("walkin-phone").value.trim();
+        const estVal = document.getElementById("walkin-est").value.trim();
+
+        if (customerName.length < 2) {
+          walkinMsg.textContent = "Enter the walk-in customer's name.";
+          walkinMsg.classList.add("visible");
+          return;
+        }
+
+        const payload = { customerName, mobileNumber };
+        if (estVal) payload.customEstMinutes = Number(estVal);
+
+        const submitBtn = document.getElementById("walkin-submit");
+        submitBtn.disabled = true;
+        try {
+          const data = await window.CapyApp.api(`/api/services/${activeServiceId}/walkin`, {
+            method: "POST",
+            body: payload
+          });
+          renderQueueState(data);
+          closeWalkinModal();
+          window.CapyApp.toast(`Walk-in #${data.ticket.ticketNumber} (${data.ticket.customerName}) added!`, "success");
+        } catch (err) {
+          walkinMsg.textContent = err.message || "Could not add walk-in customer.";
+          walkinMsg.classList.add("visible");
+        } finally {
+          submitBtn.disabled = false;
+        }
+      });
+
+      // ===================================================================
+      // Core Queue Actions
+      // ===================================================================
+      serviceSelector.addEventListener("change", () => {
+        activeServiceId = Number(serviceSelector.value);
+        lastQrUrl = "";
+        const nextUrl = new URL(window.location.href);
+        nextUrl.searchParams.set("serviceId", activeServiceId);
+        window.history.replaceState({}, "", nextUrl);
+        fetchActiveQueue();
+      });
+
+      toggleStatusBtn.addEventListener("click", async () => {
+        if (!currentQueueState) return;
+        const nextStatus = currentQueueState.service.status === "open" ? "paused" : "open";
+        toggleStatusBtn.disabled = true;
+        try {
+          const updated = await window.CapyApp.api(`/api/services/${activeServiceId}`, {
+            method: "PATCH",
+            body: { status: nextStatus }
+          });
+          renderQueueState(updated);
+          window.CapyApp.toast(
+            nextStatus === "open" ? "Queue is now Open and accepting tickets." : "Queue paused. New joins are temporarily blocked.",
+            "info"
+          );
+        } catch (err) {
+          window.CapyApp.toast(err.message, "error");
+        } finally {
+          toggleStatusBtn.disabled = false;
+        }
+      });
+
+      btnMarkDone.addEventListener("click", async () => {
+        btnMarkDone.disabled = true;
+        try {
+          const updated = await window.CapyApp.api(`/api/services/${activeServiceId}/mark-done`, { method: "POST" });
+          renderQueueState(updated);
+          window.CapyApp.toast("Customer marked as done.", "success");
+        } catch (err) {
+          window.CapyApp.toast(err.message, "error");
+          btnMarkDone.disabled = !currentQueueState?.nowServing;
+        }
+      });
+
+      btnCallNext.addEventListener("click", async () => {
+        const preset = preCallSelect.value;
+        const body = {};
+        if (preset === "paused") {
+          body.startPaused = true;
+        } else if (preset === "custom") {
+          const mins = Number(preCallCustomInput.value);
+          if (!Number.isFinite(mins) || mins < 1 || mins > 240) {
+            window.CapyApp.toast("Enter custom minutes (1–240) for the next client.", "error");
+            preCallCustomInput.focus();
+            return;
+          }
+          body.customEstMinutes = Math.round(mins);
+        } else if (preset !== "default") {
+          body.customEstMinutes = Number(preset);
+        }
+
+        btnCallNext.disabled = true;
+        try {
+          const updated = await window.CapyApp.api(`/api/services/${activeServiceId}/call-next`, {
+            method: "POST",
+            body
+          });
+          // Reset pre-call dropdown back to Service Default cleanly
+          preCallSelect.value = "default";
+          preCallCustomInput.hidden = true;
+          preCallCustomInput.value = "";
+
+          renderQueueState(updated);
+          if (updated.promoted) {
+            window.CapyApp.toast(`Now serving #${updated.promoted.ticketNumber} (${updated.promoted.customerName})`, "success");
+          } else {
+            window.CapyApp.toast("Queue cleared — no waiting customers remaining.", "info");
+          }
+          const extraCount = (updated.alertsTriggered || []).filter((a) => a.alertType !== "your_turn").length;
+          if (extraCount > 0) {
+            window.CapyApp.toast("Automatic alert sent to upcoming customer(s).", "info");
+          }
+        } catch (err) {
+          window.CapyApp.toast(err.message, "error");
+          fetchActiveQueue();
+        }
+      });
+
+      btnNotifyNext.addEventListener("click", async () => {
+        btnNotifyNext.disabled = true;
+        try {
+          const updated = await window.CapyApp.api(`/api/services/${activeServiceId}/notify-next`, { method: "POST" });
+          renderQueueState(updated);
+          if (updated.notifiedTicket) {
+            const modeNote = updated.alert?.deliveryStatus === "sent"
+              ? "Real SMS sent!"
+              : updated.alert?.deliveryStatus === "failed"
+                ? `In-app alert sent (SMS failed: ${updated.alert.errorDetail || "check Settings"})`
+                : "Alert sent!";
+            window.CapyApp.toast(
+              `Notified #${updated.notifiedTicket.ticketNumber} (${updated.notifiedTicket.customerName}) — ${modeNote}`,
+              updated.alert?.deliveryStatus === "failed" ? "info" : "success"
+            );
+          }
+        } catch (err) {
+          window.CapyApp.toast(err.message, "error");
+        } finally {
+          btnNotifyNext.disabled = !currentQueueState || currentQueueState.waitingCount === 0;
+        }
+      });
+
+      btnSkip.addEventListener("click", async () => {
+        if (!currentQueueState?.nowServing) return;
+        const ok = await window.CapyApp.confirmModal({
+          title: "Skip / Mark No-Show?",
+          message: `Mark ticket #${currentQueueState.nowServing.ticketNumber} (${currentQueueState.nowServing.customerName}) as skipped so the queue stays moving?`,
+          confirmText: "Skip Customer",
+          danger: true
+        });
+        if (!ok) return;
+
+        try {
+          const updated = await window.CapyApp.api(`/api/services/${activeServiceId}/skip`, { method: "POST" });
+          renderQueueState(updated);
+          window.CapyApp.toast("Ticket marked as No-Show / Skipped.", "info");
+        } catch (err) {
+          window.CapyApp.toast(err.message, "error");
+        }
+      });
+
+      async function copyJoinLink() {
+        const link = shareLinkInput.value;
+        if (!link) return;
+        try {
+          await navigator.clipboard.writeText(link);
+          window.CapyApp.toast("Join link copied to clipboard!", "success");
+        } catch (_) {
+          shareLinkInput.select();
+          document.execCommand("copy");
+          window.CapyApp.toast("Join link copied!", "success");
+        }
+      }
+
+      document.getElementById("btn-copy-link").addEventListener("click", copyJoinLink);
+
+      document.getElementById("btn-share-link").addEventListener("click", async () => {
+        if (!currentQueueState) return;
+        const link = shareLinkInput.value;
+        if (navigator.share) {
+          try {
+            await navigator.share({
+              title: `${currentQueueState.service.name} — Capywait Queue`,
+              text: `Join the live queue for ${currentQueueState.service.name} with Capywait:`,
+              url: link
+            });
+            return;
+          } catch (_) {}
+        }
+        copyJoinLink();
+      });
+
+      function openPrintStandeeFallback(service, joinUrl, qrDataUrl) {
+        const win = window.open("", "_blank", "width=760,height=980");
+        if (!win) {
+          window.print();
+          return;
+        }
+        const esc = window.CapyApp.escapeHtml;
+        win.document.write(`
+          <!doctype html>
+          <html><head><title>Capywait QR Standee — ${esc(service.name)}</title>
+          <style>
+            body { font-family: Arial, sans-serif; margin: 0; color: #0F172A; text-align: center; }
+            .top { background: #1A73E8; color: #fff; padding: 36px 24px; }
+            .top h1 { margin: 0; font-size: 38px; }
+            .top p { margin: 8px 0 0; font-size: 16px; opacity: 0.92; }
+            .wrap { padding: 36px 28px; }
+            h2 { margin: 0 0 8px; font-size: 28px; }
+            .meta { color: #5B6B84; font-size: 15px; margin-bottom: 28px; }
+            .qr-box { display: inline-block; padding: 24px; border: 2px solid #CBDDF5; border-radius: 20px; background: #F7FBFF; }
+            .qr-box img { display: block; width: 280px; height: 280px; }
+            .cta { color: #1A73E8; font-weight: 800; font-size: 18px; margin-top: 14px; }
+            .steps { margin-top: 26px; color: #475569; font-size: 14px; line-height: 1.8; }
+            .url { margin-top: 22px; color: #1A73E8; font-size: 12px; word-break: break-all; }
+          </style></head><body>
+            <div class="top"><h1>Capywait</h1><p>Skip the line, not the moment.</p></div>
+            <div class="wrap">
+              <h2>${esc(service.name)}</h2>
+              <div class="meta">${esc(service.category)} · ${esc(window.CapyApp.formatTime12h(service.openTime))} – ${esc(window.CapyApp.formatTime12h(service.closeTime))} · ~${service.estServiceMinutes} mins/person</div>
+              <div class="qr-box"><img src="${qrDataUrl}" alt="QR Code"><div class="cta">SCAN TO JOIN THE QUEUE</div></div>
+              <div class="steps"><strong>No app or account needed!</strong><br>1. Scan the QR code with your phone camera.<br>2. Enter your name & mobile number to get your live ticket.<br>3. Relax — we'll alert you when you're next or ~5 mins away.</div>
+              <div class="url">${esc(joinUrl)}</div>
+            </div>
+            <script>window.onload = () => { window.print(); };<\/script>
+          </body></html>
+        `);
+        win.document.close();
+      }
+
+      document.getElementById("btn-download-pdf").addEventListener("click", async () => {
+        if (!currentQueueState) return;
+        const { service } = currentQueueState;
+        const joinUrl = buildJoinUrl(service.slug);
+
+        try {
+          const { dataUrl: qrDataUrl } = await window.CapyApp.api(`/api/qr-data?text=${encodeURIComponent(joinUrl)}`);
+
+          if (!window.jspdf || !window.jspdf.jsPDF) {
+            openPrintStandeeFallback(service, joinUrl, qrDataUrl);
+            window.CapyApp.toast("Opened printable QR standee view.", "info");
+            return;
+          }
+
+          const { jsPDF } = window.jspdf;
+          const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+
+          doc.setFillColor(26, 115, 232);
+          doc.rect(0, 0, 210, 52, "F");
+
+          doc.setTextColor(255, 255, 255);
+          doc.setFont("helvetica", "bold");
+          doc.setFontSize(30);
+          doc.text("Capywait", 105, 26, { align: "center" });
+
+          doc.setFont("helvetica", "normal");
+          doc.setFontSize(13);
+          doc.text("Skip the line, not the moment.", 105, 37, { align: "center" });
+
+          doc.setTextColor(15, 23, 42);
+          doc.setFont("helvetica", "bold");
+          doc.setFontSize(22);
+          const titleLines = doc.splitTextToSize(service.name, 170);
+          doc.text(titleLines, 105, 74, { align: "center" });
+
+          const afterTitleY = 74 + titleLines.length * 9;
+          doc.setFont("helvetica", "normal");
+          doc.setFontSize(12);
+          doc.setTextColor(91, 107, 132);
+          doc.text(
+            `${service.category}  •  ${window.CapyApp.formatTime12h(service.openTime)} - ${window.CapyApp.formatTime12h(service.closeTime)}  •  ~${service.estServiceMinutes} mins/person`,
+            105,
+            afterTitleY + 4,
+            { align: "center" }
+          );
+
+          const qrBoxY = afterTitleY + 16;
+          doc.setDrawColor(203, 221, 245);
+          doc.setFillColor(247, 251, 255);
+          doc.roundedRect(45, qrBoxY, 120, 128, 8, 8, "FD");
+
+          doc.addImage(qrDataUrl, "PNG", 57, qrBoxY + 10, 96, 96);
+
+          doc.setTextColor(26, 115, 232);
+          doc.setFont("helvetica", "bold");
+          doc.setFontSize(15);
+          doc.text("SCAN TO JOIN THE QUEUE", 105, qrBoxY + 118, { align: "center" });
+
+          const footerY = qrBoxY + 144;
+          doc.setTextColor(15, 23, 42);
+          doc.setFont("helvetica", "bold");
+          doc.setFontSize(12);
+          doc.text("No app or account needed!", 105, footerY, { align: "center" });
+
+          doc.setFont("helvetica", "normal");
+          doc.setFontSize(10.5);
+          doc.setTextColor(91, 107, 132);
+          doc.text("1. Scan the QR code with your phone camera.", 105, footerY + 9, { align: "center" });
+          doc.text("2. Enter your name & mobile number to get your live ticket.", 105, footerY + 16, { align: "center" });
+          doc.text("3. Relax — we'll alert you when you're next or ~5 mins away.", 105, footerY + 23, { align: "center" });
+
+          doc.setFontSize(9);
+          doc.setTextColor(26, 115, 232);
+          const urlLines = doc.splitTextToSize(joinUrl, 180);
+          doc.text(urlLines, 105, 278, { align: "center" });
+
+          doc.save(`capywait-qr-${service.slug}.pdf`);
+          window.CapyApp.toast("Printable QR standee PDF downloaded!", "success");
+        } catch (err) {
+          console.error(err);
+          window.CapyApp.toast("Failed to generate PDF poster.", "error");
+        }
+      });
+
+      const hasServices = await loadServices();
+      if (hasServices) {
+        await fetchActiveQueue();
+        pollTimer = setInterval(fetchActiveQueue, 3000);
+        liveTickTimer = setInterval(updateServingTimerTick, 1000);
+      }
+
+      window.addEventListener("beforeunload", () => {
+        if (pollTimer) clearInterval(pollTimer);
+        if (liveTickTimer) clearInterval(liveTickTimer);
+      });
+    })();
+  </script>
+</body>
+</html>

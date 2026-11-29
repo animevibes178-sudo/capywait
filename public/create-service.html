@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Create a Service | Capywait</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app-shell">
+    <div id="sidebar-mount"></div>
+    <div class="app-main">
+      <div id="header-mount"></div>
+
+      <main class="app-content">
+        <div class="card" style="max-width:720px;margin:0 auto;">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title" style="font-size:20px;">Create a Service</h2>
+              <p class="card-subtitle">Set up your queue details and immediately get a scannable QR code.</p>
+            </div>
+          </div>
+
+          <form id="create-service-form" class="form-grid" novalidate>
+            <div class="form-group">
+              <label class="form-label" for="service-name"><span>Service Name <span class="req">*</span></span></label>
+              <input id="service-name" class="form-control" type="text" placeholder="e.g. ABC Dental Clinic" maxlength="100" required>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="service-category"><span>Category <span class="req">*</span></span></label>
+              <select id="service-category" class="form-control" required>
+                <option value="">Select a category</option>
+                <option value="Dental & Medical">Dental & Medical</option>
+                <option value="Salon & Spa">Salon & Spa</option>
+                <option value="School & Registrar">School & Registrar</option>
+                <option value="Government & Public Office">Government & Public Office</option>
+                <option value="Food & Cafe">Food & Cafe</option>
+                <option value="Banking & Finance">Banking & Finance</option>
+                <option value="Customer Support">Customer Support</option>
+                <option value="Repair & Auto">Repair & Auto</option>
+                <option value="Other">Other</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="service-desc">
+                <span>Description <span class="req">*</span></span>
+                <span class="char-count" id="desc-counter">0/200</span>
+              </label>
+              <textarea id="service-desc" class="form-control" maxlength="200" placeholder="Briefly describe what customers are lining up for..." required></textarea>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label"><span>Operating Hours <span class="req">*</span></span></label>
+              <div class="form-row-2">
+                <div>
+                  <label class="form-help" for="open-time" style="display:block;margin-bottom:5px;font-weight:700;">Open Time</label>
+                  <input id="open-time" class="form-control" type="time" value="08:00" required>
+                </div>
+                <div>
+                  <label class="form-help" for="close-time" style="display:block;margin-bottom:5px;font-weight:700;">Close Time</label>
+                  <input id="close-time" class="form-control" type="time" value="17:00" required>
+                </div>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="est-minutes"><span>Estimated Service Time (per customer) <span class="req">*</span></span></label>
+              <input id="est-minutes" class="form-control" type="number" min="1" max="240" value="15" required>
+              <p class="form-help">Used to dynamically calculate live customer wait times in minutes.</p>
+            </div>
+
+            <p class="message" id="form-message" role="status" aria-live="polite"></p>
+
+            <div style="display:flex;justify-content:flex-end;gap:10px;padding-top:6px;">
+              <a href="/dashboard.html" class="btn btn-secondary">Cancel</a>
+              <button type="submit" class="btn btn-primary btn-lg" id="submit-btn">Create Service →</button>
+            </div>
+          </form>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+  <script>
+    (async () => {
+      const user = await window.CapyApp.initAuthLayout({
+        activePage: "create-service",
+        titleKey: "create_title",
+        fallbackTitle: "Create a Service"
+      });
+      if (!user) return;
+
+      const form = document.getElementById("create-service-form");
+      const nameInput = document.getElementById("service-name");
+      const categoryInput = document.getElementById("service-category");
+      const descInput = document.getElementById("service-desc");
+      const descCounter = document.getElementById("desc-counter");
+      const openTimeInput = document.getElementById("open-time");
+      const closeTimeInput = document.getElementById("close-time");
+      const estMinutesInput = document.getElementById("est-minutes");
+      const formMsg = document.getElementById("form-message");
+      const submitBtn = document.getElementById("submit-btn");
+
+      function setMsg(text, success = false) {
+        formMsg.textContent = text;
+        formMsg.classList.toggle("visible", Boolean(text));
+        formMsg.classList.toggle("success", success);
+      }
+
+      function updateCounter() {
+        const len = descInput.value.length;
+        descCounter.textContent = `${len}/200`;
+        descCounter.classList.toggle("over", len > 200);
+      }
+      descInput.addEventListener("input", updateCounter);
+      updateCounter();
+
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        setMsg("");
+
+        const name = nameInput.value.trim();
+        const category = categoryInput.value.trim();
+        const description = descInput.value.trim();
+        const openTime = openTimeInput.value;
+        const closeTime = closeTimeInput.value;
+        const estServiceMinutes = Number(estMinutesInput.value);
+
+        if (!name) return setMsg("Please enter a service name.");
+        if (!category) return setMsg("Please select a category.");
+        if (!description) return setMsg("Please enter a short description.");
+        if (description.length > 200) return setMsg("Description must be 200 characters or fewer.");
+        if (!openTime || !closeTime) return setMsg("Please set both open and close times.");
+        if (closeTime <= openTime) return setMsg("Close time must be later than open time.");
+        if (!Number.isFinite(estServiceMinutes) || estServiceMinutes < 1 || estServiceMinutes > 240) {
+          return setMsg("Estimated service time must be between 1 and 240 minutes.");
+        }
+
+        submitBtn.disabled = true;
+        submitBtn.textContent = "Creating...";
+
+        try {
+          const { service } = await window.CapyApp.api("/api/services", {
+            method: "POST",
+            body: { name, category, description, openTime, closeTime, estServiceMinutes }
+          });
+          window.CapyApp.toast(`Service "${service.name}" created!`, "success");
+          window.location.href = `/dashboard.html?serviceId=${service.id}`;
+        } catch (err) {
+          setMsg(err.message || "Could not create service.");
+          submitBtn.disabled = false;
+          submitBtn.textContent = "Create Service →";
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

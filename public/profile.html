@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Profile | Capywait</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app-shell">
+    <div id="sidebar-mount"></div>
+    <div class="app-main">
+      <div id="header-mount"></div>
+
+      <main class="app-content" style="max-width:860px;">
+        <section class="profile-hero">
+          <div class="profile-hero-left">
+            <img class="profile-avatar" src="/mascot.png" alt="Capywait avatar">
+            <div>
+              <div class="profile-name-row">
+                <h2 id="hero-name">Loading...</h2>
+                <span class="badge badge-blue" id="hero-role">Owner</span>
+              </div>
+              <p class="profile-email" id="hero-email"></p>
+            </div>
+          </div>
+          <button type="button" class="btn btn-primary" id="btn-edit-toggle">Edit Profile</button>
+        </section>
+
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">Account Information</h3>
+              <p class="card-subtitle">Manage your display name, email, role, and service department.</p>
+            </div>
+          </div>
+
+          <!-- Read-only View -->
+          <div id="profile-view" class="profile-rows">
+            <div class="profile-row">
+              <div class="profile-row-label">Full Name</div>
+              <div class="profile-row-value" id="view-full-name">—</div>
+            </div>
+            <div class="profile-row">
+              <div class="profile-row-label">Email Address</div>
+              <div class="profile-row-value" id="view-email">—</div>
+            </div>
+            <div class="profile-row">
+              <div class="profile-row-label">Service / Department</div>
+              <div class="profile-row-value" id="view-service">—</div>
+            </div>
+            <div class="profile-row">
+              <div class="profile-row-label">Role</div>
+              <div class="profile-row-value" id="view-role">—</div>
+            </div>
+            <div class="profile-row">
+              <div class="profile-row-label">Member Since</div>
+              <div class="profile-row-value" id="view-member-since">—</div>
+            </div>
+          </div>
+
+          <!-- Edit Form View -->
+          <form id="profile-form" class="form-grid" hidden novalidate>
+            <div class="form-group">
+              <label class="form-label" for="input-full-name">Full Name</label>
+              <input id="input-full-name" class="form-control" type="text" required>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="input-email">Email Address</label>
+              <input id="input-email" class="form-control" type="email" required>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="input-service">Service / Department</label>
+              <input id="input-service" class="form-control" type="text" placeholder="e.g. Information Technology / 3rd Year">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="input-role">Role</label>
+              <input id="input-role" class="form-control" type="text" placeholder="e.g. Student, Clinic Admin, Owner">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="input-member-since">Member Since</label>
+              <input id="input-member-since" class="form-control" type="text" disabled>
+            </div>
+            <p class="message" id="profile-msg"></p>
+            <div style="display:flex;justify-content:flex-end;gap:10px;">
+              <button type="button" class="btn btn-secondary" id="btn-cancel-edit">Cancel</button>
+              <button type="submit" class="btn btn-primary" id="btn-save-profile">Save Changes</button>
+            </div>
+          </form>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+  <script>
+    (async () => {
+      const user = await window.CapyApp.initAuthLayout({
+        activePage: "profile",
+        titleKey: "profile_title",
+        fallbackTitle: "Profile"
+      });
+      if (!user) return;
+
+      let profileData = user;
+
+      const profileView = document.getElementById("profile-view");
+      const profileForm = document.getElementById("profile-form");
+      const btnEditToggle = document.getElementById("btn-edit-toggle");
+      const btnCancelEdit = document.getElementById("btn-cancel-edit");
+      const profileMsg = document.getElementById("profile-msg");
+
+      function renderProfile(p) {
+        profileData = p;
+        document.getElementById("hero-name").textContent = p.fullName;
+        document.getElementById("hero-role").textContent = p.role || "Owner";
+        document.getElementById("hero-email").textContent = p.email;
+
+        document.getElementById("view-full-name").textContent = p.fullName;
+        document.getElementById("view-email").textContent = p.email;
+        document.getElementById("view-service").textContent = p.serviceDepartment || "Not set";
+        document.getElementById("view-role").textContent = p.role || "Owner";
+        document.getElementById("view-member-since").textContent = p.memberSince || "—";
+
+        document.getElementById("input-full-name").value = p.fullName;
+        document.getElementById("input-email").value = p.email;
+        document.getElementById("input-service").value = p.serviceDepartment || "";
+        document.getElementById("input-role").value = p.role || "";
+        document.getElementById("input-member-since").value = p.memberSince || "";
+
+        const headerName = document.getElementById("header-user-name");
+        if (headerName) headerName.textContent = p.fullName;
+      }
+
+      function setEditMode(editing) {
+        profileView.hidden = editing;
+        profileForm.hidden = !editing;
+        btnEditToggle.textContent = editing ? "Viewing Form" : "Edit Profile";
+        btnEditToggle.disabled = editing;
+        profileMsg.textContent = "";
+        profileMsg.classList.remove("visible");
+      }
+
+      btnEditToggle.addEventListener("click", () => setEditMode(true));
+      btnCancelEdit.addEventListener("click", () => {
+        renderProfile(profileData);
+        setEditMode(false);
+      });
+
+      profileForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        profileMsg.classList.remove("visible");
+
+        const payload = {
+          fullName: document.getElementById("input-full-name").value.trim(),
+          email: document.getElementById("input-email").value.trim().toLowerCase(),
+          serviceDepartment: document.getElementById("input-service").value.trim(),
+          role: document.getElementById("input-role").value.trim()
+        };
+
+        try {
+          const { profile } = await window.CapyApp.api("/api/profile", {
+            method: "PATCH",
+            body: payload
+          });
+          renderProfile(profile);
+          setEditMode(false);
+          window.CapyApp.toast("Profile updated!", "success");
+        } catch (err) {
+          profileMsg.textContent = err.message || "Could not update profile.";
+          profileMsg.classList.add("visible");
+        }
+      });
+
+      const { profile } = await window.CapyApp.api("/api/profile");
+      renderProfile(profile);
+    })();
+  </script>
+</body>
+</html>

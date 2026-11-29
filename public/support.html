@@ -1,0 +1,389 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Help & Support | Capywait</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Authenticated Shell (shown when logged in) -->
+  <div class="app-shell" id="auth-shell" hidden>
+    <div id="sidebar-mount"></div>
+    <div class="app-main">
+      <div id="header-mount"></div>
+      <main class="app-content" id="auth-support-slot" style="max-width:960px;"></main>
+    </div>
+  </div>
+
+  <!-- Public Shell (shown when logged out or opened from customer phone) -->
+  <div class="page" id="public-shell" hidden>
+    <header class="topbar">
+      <a class="wordmark" href="index.html">
+        <svg class="gear-logo" viewBox="0 0 48 48" aria-hidden="true">
+          <path d="M20 3h8l1.4 5.2a17 17 0 0 1 3.3 1.4l4.7-2.6 5.7 5.7-2.6 4.7a17 17 0 0 1 1.4 3.3L47 22v8l-5.2 1.4a17 17 0 0 1-1.4 3.3l2.6 4.7-5.7 5.7-4.7-2.6a17 17 0 0 1-3.3 1.4L28 49h-8l-1.4-5.2a17 17 0 0 1-3.3-1.4l-4.7 2.6-5.7-5.7 2.6-4.7a17 17 0 0 1-1.4-3.3L1 30v-8l5.2-1.4a17 17 0 0 1 1.4-3.3L5 12.6l5.7-5.7 4.7 2.6a17 17 0 0 1 3.3-1.4L20 3Z" transform="translate(0 -2) scale(.98)" fill="currentColor"/>
+          <circle cx="24" cy="24" r="13" fill="#fff"/>
+          <path d="M24 16v8l5 3" fill="none" stroke="currentColor" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <span><span class="nav-capy">Capy</span><span class="blue">wait</span></span>
+      </a>
+      <nav class="nav-links" aria-label="Public navigation">
+        <a href="index.html">Home</a>
+        <a href="join.html?service=capywait-dental">Customer Demo</a>
+        <a href="support.html" class="active">Support</a>
+        <a href="about.html">About</a>
+      </nav>
+      <div class="topbar-actions">
+        <a class="btn btn-secondary btn-sm" href="javascript:history.back()">← Back</a>
+        <a class="btn btn-primary btn-sm" href="index.html">Log In</a>
+      </div>
+    </header>
+    <main class="app-content" id="public-support-slot" style="max-width:960px;"></main>
+    <div class="wave wave-back" aria-hidden="true"></div>
+    <div class="wave wave-front" aria-hidden="true"></div>
+  </div>
+
+  <template id="support-content-template">
+    <!-- Quick Contact Info Cards -->
+    <section class="contact-cards-grid">
+      <div class="contact-card">
+        <div class="contact-icon" aria-hidden="true">✉️</div>
+        <div>
+          <h3>Support Email</h3>
+          <a href="mailto:animevibes@gmail.com">animevibes@gmail.com</a>
+        </div>
+      </div>
+
+      <div class="contact-card">
+        <div class="contact-icon" aria-hidden="true">💬</div>
+        <div>
+          <h3>Messenger / Hotline</h3>
+          <p>+63 9XX XXX XXXX</p>
+        </div>
+      </div>
+
+      <div class="contact-card">
+        <div class="contact-icon" aria-hidden="true">🕒</div>
+        <div>
+          <h3>Support Hours</h3>
+          <p>Mon–Sat, 8:00 AM – 6:00 PM PHT</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Interactive FAQ Accordion -->
+    <section class="card" style="margin-bottom:22px;">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title" style="font-size:18px;">Frequently Asked Questions</h2>
+          <p class="card-subtitle">Quick answers for admins, staff, and waiting customers.</p>
+        </div>
+      </div>
+
+      <div class="faq-list" id="faq-list">
+        <div class="faq-item open">
+          <button type="button" class="faq-question" aria-expanded="true">
+            <span>Do customers need to install an app or create an account to join a queue?</span>
+            <span class="faq-chevron">▾</span>
+          </button>
+          <div class="faq-answer">
+            No! Customers simply scan your printed QR standee or open your share link in any phone browser, enter their name and mobile number, and immediately get a live mobile ticket — zero login required.
+          </div>
+        </div>
+
+        <div class="faq-item">
+          <button type="button" class="faq-question" aria-expanded="false">
+            <span>How do live hybrid timer adjustments work?</span>
+            <span class="faq-chevron">▾</span>
+          </button>
+          <div class="faq-answer">
+            Each service has a default duration (e.g., 15 mins) used for waiting customers, while the active serving ticket can be customized on the fly using preset chips (5m–45m), quick +5m / -5m nudges, or Pause/Resume — instantly recalculating wait times on every waiting phone.
+          </div>
+        </div>
+
+        <div class="faq-item">
+          <button type="button" class="faq-question" aria-expanded="false">
+            <span>How do I enable real carrier SMS alerts with TextBee or Semaphore?</span>
+            <span class="faq-chevron">▾</span>
+          </button>
+          <div class="faq-answer">
+            Go to <strong>Settings → SMS Gateway</strong>, select <strong>TextBee</strong> (free real SMS sent through your own linked Android phone) or <strong>Semaphore</strong> (Philippine SMS API), paste your API key, save, and click <strong>Send Test SMS</strong> to verify delivery right away.
+          </div>
+        </div>
+
+        <div class="faq-item">
+          <button type="button" class="faq-question" aria-expanded="false">
+            <span>How does the 1-Day Free Trial and Pro subscription work?</span>
+            <span class="faq-chevron">▾</span>
+          </button>
+          <div class="faq-answer">
+            Every new account includes a full-featured 24-hour free trial. After the trial ends, you can still view your history and settings anytime, and upgrade in <strong>Billing & Plans</strong> to Pro Monthly (₱299/mo) or Pro Yearly (₱2,990/yr — save 2 months) via GCash, Maya, or Card.
+          </div>
+        </div>
+
+        <div class="faq-item">
+          <button type="button" class="faq-question" aria-expanded="false">
+            <span>What happens if a customer accidentally refreshes or closes their phone browser?</span>
+            <span class="faq-chevron">▾</span>
+          </button>
+          <div class="faq-answer">
+            Their active ticket is automatically persisted in both the URL (<code>?service=&amp;ticket=</code>) and their browser's <code>localStorage</code>. Reopening or refreshing the page immediately restores their live ticket number and position in line.
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Contact Support Form -->
+    <section class="card" style="margin-bottom:22px;">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title" style="font-size:18px;">Contact Support</h2>
+          <p class="card-subtitle">Submit a ticket and our team at <strong>animevibes@gmail.com</strong> will get back to you.</p>
+        </div>
+      </div>
+
+      <div id="support-success-card" class="sms-guide-box" style="margin-bottom:16px;" hidden>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+          <div>
+            <strong style="font-size:14px;">✓ Support Request Received!</strong>
+            <div style="margin-top:4px;">Your reference number is <strong id="support-ref-code">SUP-1001</strong>. We will reply to <strong id="support-ref-email"></strong> shortly.</div>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-new-ticket">Submit Another</button>
+        </div>
+      </div>
+
+      <form id="support-form" class="form-grid" novalidate>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label class="form-label" for="sup-name"><span>Your Name <span class="req">*</span></span></label>
+            <input id="sup-name" class="form-control" type="text" placeholder="e.g. Juan Dela Cruz" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="sup-email"><span>Email Address <span class="req">*</span></span></label>
+            <input id="sup-email" class="form-control" type="email" placeholder="you@example.com" required>
+          </div>
+        </div>
+
+        <div class="form-row-2">
+          <div class="form-group">
+            <label class="form-label" for="sup-category"><span>Category <span class="req">*</span></span></label>
+            <select id="sup-category" class="form-control" required>
+              <option value="Technical Issue">Technical Issue</option>
+              <option value="Billing & Subscription">Billing & Subscription</option>
+              <option value="SMS Alerts">SMS Alerts</option>
+              <option value="Feature Request">Feature Request</option>
+              <option value="General Inquiry">General Inquiry</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="sup-subject"><span>Subject <span class="req">*</span></span></label>
+            <input id="sup-subject" class="form-control" type="text" maxlength="150" placeholder="Short summary of your request" required>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="sup-message">
+            <span>Message <span class="req">*</span></span>
+            <span class="char-count" id="sup-counter">0/1000</span>
+          </label>
+          <textarea id="sup-message" class="form-control" maxlength="1000" style="min-height:120px;" placeholder="Describe your issue or question in detail..." required></textarea>
+        </div>
+
+        <p class="message" id="sup-error" role="status" aria-live="polite"></p>
+
+        <div style="display:flex;justify-content:flex-end;">
+          <button type="submit" class="btn btn-primary btn-lg" id="sup-submit">Send Support Request →</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- My Support Tickets (Authenticated only) -->
+    <section class="card" id="my-tickets-section" hidden>
+      <div class="card-header">
+        <div>
+          <h2 class="card-title" style="font-size:18px;">My Support Tickets</h2>
+          <p class="card-subtitle">Track the status of your submitted support requests.</p>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Ticket #</th>
+              <th>Category</th>
+              <th>Subject</th>
+              <th>Status</th>
+              <th>Submitted</th>
+            </tr>
+          </thead>
+          <tbody id="my-tickets-tbody">
+            <tr><td colspan="5" style="text-align:center;padding:24px;color:var(--text-muted);">Loading your tickets...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </template>
+
+  <script src="app.js"></script>
+  <script>
+    (async () => {
+      const user = await window.CapyApp.initAuthLayout({
+        activePage: "support",
+        titleKey: "support_title",
+        fallbackTitle: "Help & Support",
+        allowGuest: true
+      });
+
+      const tpl = document.getElementById("support-content-template");
+      if (user) {
+        document.getElementById("auth-shell").hidden = false;
+        document.getElementById("auth-support-slot").appendChild(tpl.content.cloneNode(true));
+      } else {
+        document.getElementById("public-shell").hidden = false;
+        document.getElementById("public-support-slot").appendChild(tpl.content.cloneNode(true));
+      }
+
+      // Wire Interactive FAQ Accordion
+      document.querySelectorAll("#faq-list .faq-item").forEach((item) => {
+        const btn = item.querySelector(".faq-question");
+        const answer = item.querySelector(".faq-answer");
+        answer.hidden = !item.classList.contains("open");
+
+        btn.addEventListener("click", () => {
+          const willOpen = !item.classList.contains("open");
+          item.classList.toggle("open", willOpen);
+          btn.setAttribute("aria-expanded", String(willOpen));
+          answer.hidden = !willOpen;
+        });
+      });
+
+      const form = document.getElementById("support-form");
+      const nameInput = document.getElementById("sup-name");
+      const emailInput = document.getElementById("sup-email");
+      const categoryInput = document.getElementById("sup-category");
+      const subjectInput = document.getElementById("sup-subject");
+      const messageInput = document.getElementById("sup-message");
+      const counterEl = document.getElementById("sup-counter");
+      const errorEl = document.getElementById("sup-error");
+      const submitBtn = document.getElementById("sup-submit");
+      const successCard = document.getElementById("support-success-card");
+      const refCodeEl = document.getElementById("support-ref-code");
+      const refEmailEl = document.getElementById("support-ref-email");
+
+      if (user) {
+        nameInput.value = user.fullName || "";
+        emailInput.value = user.email || "";
+      }
+
+      messageInput.addEventListener("input", () => {
+        const len = messageInput.value.length;
+        counterEl.textContent = `${len}/1000`;
+        counterEl.classList.toggle("over", len > 1000);
+      });
+
+      document.getElementById("btn-new-ticket").addEventListener("click", () => {
+        successCard.hidden = true;
+        form.hidden = false;
+        subjectInput.value = "";
+        messageInput.value = "";
+        counterEl.textContent = "0/1000";
+        subjectInput.focus();
+      });
+
+      async function loadMyTickets() {
+        if (!user) return;
+        const section = document.getElementById("my-tickets-section");
+        const tbody = document.getElementById("my-tickets-tbody");
+        section.hidden = false;
+
+        try {
+          const { tickets } = await window.CapyApp.api("/api/support/mine");
+          if (!tickets || !tickets.length) {
+            tbody.innerHTML = `<tr><td colspan="5" style="text-align:center;padding:24px;color:var(--text-muted);">No support requests submitted yet.</td></tr>`;
+            return;
+          }
+          const badgeMap = {
+            open: `<span class="badge badge-blue"><span class="badge-dot"></span> Open</span>`,
+            in_progress: `<span class="badge badge-warning"><span class="badge-dot"></span> In Progress</span>`,
+            resolved: `<span class="badge badge-open"><span class="badge-dot"></span> Resolved</span>`
+          };
+          tbody.innerHTML = tickets.map((t) => `
+            <tr>
+              <td><code>${window.CapyApp.escapeHtml(t.ticketCode)}</code></td>
+              <td>${window.CapyApp.escapeHtml(t.category)}</td>
+              <td><strong>${window.CapyApp.escapeHtml(t.subject)}</strong></td>
+              <td>${badgeMap[t.status] || window.CapyApp.escapeHtml(t.status)}</td>
+              <td>${window.CapyApp.escapeHtml(window.CapyApp.formatFullDateTime(t.createdAt))}</td>
+            </tr>
+          `).join("");
+        } catch (err) {
+          tbody.innerHTML = `<tr><td colspan="5" style="text-align:center;padding:20px;color:var(--danger);">Could not load tickets.</td></tr>`;
+        }
+      }
+
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        errorEl.textContent = "";
+        errorEl.classList.remove("visible");
+
+        const payload = {
+          name: nameInput.value.trim(),
+          email: emailInput.value.trim().toLowerCase(),
+          category: categoryInput.value,
+          subject: subjectInput.value.trim(),
+          message: messageInput.value.trim()
+        };
+
+        if (payload.name.length < 2) {
+          errorEl.textContent = "Please enter your name.";
+          errorEl.classList.add("visible");
+          return;
+        }
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(payload.email)) {
+          errorEl.textContent = "Enter a valid email address.";
+          errorEl.classList.add("visible");
+          return;
+        }
+        if (payload.subject.length < 3) {
+          errorEl.textContent = "Please enter a brief subject.";
+          errorEl.classList.add("visible");
+          return;
+        }
+        if (payload.message.length < 5 || payload.message.length > 1000) {
+          errorEl.textContent = "Message must be between 5 and 1000 characters.";
+          errorEl.classList.add("visible");
+          return;
+        }
+
+        submitBtn.disabled = true;
+        submitBtn.textContent = "Sending...";
+        try {
+          const { ticket } = await window.CapyApp.api("/api/support", {
+            method: "POST",
+            body: payload
+          });
+          refCodeEl.textContent = ticket.ticketCode;
+          refEmailEl.textContent = ticket.email;
+          successCard.hidden = false;
+          form.hidden = true;
+          window.CapyApp.toast(`Support ticket ${ticket.ticketCode} submitted!`, "success");
+          if (user) await loadMyTickets();
+        } catch (err) {
+          errorEl.textContent = err.message || "Could not submit support request.";
+          errorEl.classList.add("visible");
+        } finally {
+          submitBtn.disabled = false;
+          submitBtn.textContent = "Send Support Request →";
+        }
+      });
+
+      if (user) {
+        await loadMyTickets();
+      }
+    })();
+  </script>
+</body>
+</html>

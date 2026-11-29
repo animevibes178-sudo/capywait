@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Settings | Capywait</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app-shell">
+    <div id="sidebar-mount"></div>
+    <div class="app-main">
+      <div id="header-mount"></div>
+
+      <main class="app-content" style="max-width:840px;display:flex;flex-direction:column;gap:22px;">
+        <!-- General Preferences & Security -->
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title" style="font-size:20px;">Preferences & Security</h2>
+              <p class="card-subtitle">Customize notifications, display language, dark mode, and account security.</p>
+            </div>
+          </div>
+
+          <div class="settings-list">
+            <div class="settings-row">
+              <div class="settings-row-info">
+                <h3>Notifications</h3>
+                <p>Show live notification badges for new customer joins and outgoing SMS alerts.</p>
+              </div>
+              <label class="switch" aria-label="Toggle notifications">
+                <input type="checkbox" id="toggle-notifications">
+                <span class="switch-slider"></span>
+              </label>
+            </div>
+
+            <div class="settings-row">
+              <div class="settings-row-info">
+                <h3>Language</h3>
+                <p>Choose your preferred interface language across the Capywait dashboard.</p>
+              </div>
+              <select id="select-language" class="form-control" style="width:170px;min-height:42px;" aria-label="Language">
+                <option value="English">English</option>
+                <option value="Filipino">Filipino</option>
+                <option value="Cebuano">Cebuano</option>
+              </select>
+            </div>
+
+            <div class="settings-row">
+              <div class="settings-row-info">
+                <h3>Dark Mode</h3>
+                <p>Switch between icy-blue light mode and eye-friendly dark mode.</p>
+              </div>
+              <label class="switch" aria-label="Toggle dark mode">
+                <input type="checkbox" id="toggle-dark-mode">
+                <span class="switch-slider"></span>
+              </label>
+            </div>
+
+            <div class="settings-row">
+              <div class="settings-row-info">
+                <h3>Change Password</h3>
+                <p>Update your password regularly to keep your queue administration account secure.</p>
+              </div>
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-open-password-modal">Change Password</button>
+            </div>
+
+            <div class="settings-row">
+              <div class="settings-row-info">
+                <h3>About Capywait</h3>
+                <p>Version 1.0.0 · Digital Customer Queue Management System.</p>
+              </div>
+              <a href="/about.html" class="btn btn-secondary btn-sm">View About →</a>
+            </div>
+          </div>
+        </section>
+
+        <!-- Real SMS Gateway Section -->
+        <section class="card" id="sms" style="scroll-margin-top:84px;">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title" style="font-size:20px;">SMS Gateway (Real Text Messages)</h2>
+              <p class="card-subtitle">Send real carrier SMS alerts to customer phones when they are next, ~5 mins away, or called.</p>
+            </div>
+            <span class="badge badge-neutral" id="sms-status-badge"><span class="badge-dot"></span> Demo Mode</span>
+          </div>
+
+          <form id="sms-settings-form" class="form-grid" novalidate>
+            <div class="settings-row" style="padding-top:4px;padding-bottom:14px;">
+              <div class="settings-row-info">
+                <h3>Enable SMS Alerts</h3>
+                <p>Turn off to temporarily keep all alerts in Demo in-app mode without sending carrier texts.</p>
+              </div>
+              <label class="switch" aria-label="Enable SMS gateway">
+                <input type="checkbox" id="sms-enabled" checked>
+                <span class="switch-slider"></span>
+              </label>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="sms-provider">SMS Provider</label>
+              <select id="sms-provider" class="form-control">
+                <option value="demo">Demo Mode (In-App Phone Alerts Only)</option>
+                <option value="textbee">TextBee (Free Real SMS via Your Android Phone)</option>
+                <option value="semaphore">Semaphore (Philippine SMS API)</option>
+              </select>
+            </div>
+
+            <!-- TextBee 3-step guide -->
+            <div id="textbee-guide" class="sms-guide-box" hidden>
+              <strong>Quick Setup — TextBee (Free Real SMS using your own Android SIM):</strong>
+              <ol>
+                <li>Sign up free at <strong>textbee.dev</strong> and generate an API key.</li>
+                <li>Install the <strong>TextBee Android app</strong> and link your Android phone.</li>
+                <li>Paste your TextBee API Key below, save, and send a Test SMS!</li>
+              </ol>
+            </div>
+
+            <!-- API Key Field (shown for TextBee & Semaphore) -->
+            <div id="sms-apikey-group" class="form-group" hidden>
+              <label class="form-label" for="sms-api-key">
+                <span id="sms-api-key-label">API Key</span>
+                <span id="sms-saved-key-pill" class="badge badge-open" style="font-size:10.5px;padding:3px 9px;" hidden>Saved</span>
+              </label>
+              <input id="sms-api-key" class="form-control" type="password" placeholder="Paste your API key (leave blank to keep saved key)" autocomplete="off">
+              <p class="form-help" id="sms-api-key-help">Stored securely in SQLite on this machine and never displayed back in plain text.</p>
+            </div>
+
+            <!-- Semaphore Sender Name -->
+            <div id="semaphore-sender-group" class="form-group" hidden>
+              <label class="form-label" for="sms-sender-name">Sender Name (Optional)</label>
+              <input id="sms-sender-name" class="form-control" type="text" maxlength="11" placeholder="CAPYWAIT">
+              <p class="form-help">Optional approved Semaphore sender ID (max 11 characters, e.g. CAPYWAIT).</p>
+            </div>
+
+            <div style="display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;">
+              <button type="submit" class="btn btn-primary" id="btn-save-sms">Save SMS Settings</button>
+            </div>
+          </form>
+
+          <!-- Test SMS Box -->
+          <div style="margin-top:20px;padding-top:18px;border-top:1px solid var(--border);">
+            <h3 style="margin:0 0 6px;font-size:14.5px;font-weight:800;">Send Test SMS</h3>
+            <p style="margin:0 0 12px;font-size:12.5px;color:var(--text-muted);">
+              Verify your gateway immediately before letting customers join your queue.
+            </p>
+            <div class="sms-test-row">
+              <input id="sms-test-phone" class="form-control" type="tel" placeholder="e.g. 0917 123 4567">
+              <button type="button" class="btn btn-secondary" id="btn-send-test-sms">Send Test SMS</button>
+            </div>
+            <p class="message" id="sms-test-result" style="margin-top:12px;" role="status" aria-live="polite"></p>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Change Password Modal -->
+  <div class="modal-overlay" id="password-modal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true">
+      <div class="modal-header">
+        <h3>Change Password</h3>
+        <button type="button" class="modal-close" id="pw-modal-close" aria-label="Close">×</button>
+      </div>
+      <form id="password-form" class="form-grid" style="gap:14px;" novalidate>
+        <div class="form-group">
+          <label class="form-label" for="pw-current">Current Password</label>
+          <input id="pw-current" class="form-control" type="password" autocomplete="current-password" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="pw-new">New Password</label>
+          <input id="pw-new" class="form-control" type="password" autocomplete="new-password" placeholder="At least 6 characters" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="pw-confirm">Confirm New Password</label>
+          <input id="pw-confirm" class="form-control" type="password" autocomplete="new-password" required>
+        </div>
+        <p class="message" id="pw-message"></p>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" id="pw-cancel">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="pw-submit">Update Password</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+  <script>
+    (async () => {
+      const user = await window.CapyApp.initAuthLayout({
+        activePage: "settings",
+        titleKey: "settings_title",
+        fallbackTitle: "Settings"
+      });
+      if (!user) return;
+
+      const notifToggle = document.getElementById("toggle-notifications");
+      const langSelect = document.getElementById("select-language");
+      const darkToggle = document.getElementById("toggle-dark-mode");
+
+      // General Settings
+      const { settings } = await window.CapyApp.api("/api/settings");
+      notifToggle.checked = Boolean(settings.notifications);
+      langSelect.value = settings.language || "English";
+      darkToggle.checked = Boolean(settings.darkMode);
+
+      async function saveSettings(patch, toastMsg) {
+        try {
+          const data = await window.CapyApp.api("/api/settings", {
+            method: "PATCH",
+            body: patch
+          });
+          if (patch.darkMode !== undefined) {
+            window.CapyApp.setTheme(data.settings.darkMode);
+          }
+          if (patch.language !== undefined) {
+            window.CapyApp.setLanguage(data.settings.language);
+            window.CapyApp.refreshSidebarLabels();
+            const titleEl = document.getElementById("header-page-title");
+            if (titleEl) titleEl.textContent = window.CapyApp.t("settings_title");
+          }
+          if (patch.notifications !== undefined) {
+            const dot = document.getElementById("notif-dot");
+            if (dot && !data.settings.notifications) dot.hidden = true;
+          }
+          window.CapyApp.toast(toastMsg, "success");
+        } catch (err) {
+          window.CapyApp.toast(err.message, "error");
+        }
+      }
+
+      notifToggle.addEventListener("change", () => {
+        saveSettings(
+          { notifications: notifToggle.checked },
+          notifToggle.checked ? "Notifications enabled." : "Notifications muted."
+        );
+      });
+
+      langSelect.addEventListener("change", () => {
+        saveSettings({ language: langSelect.value }, `Language switched to ${langSelect.value}.`);
+      });
+
+      darkToggle.addEventListener("change", () => {
+        saveSettings(
+          { darkMode: darkToggle.checked },
+          darkToggle.checked ? "Dark mode enabled." : "Light mode enabled."
+        );
+      });
+
+      // ===================================================================
+      // Real SMS Gateway Settings
+      // ===================================================================
+      const smsEnabled = document.getElementById("sms-enabled");
+      const smsProvider = document.getElementById("sms-provider");
+      const smsApiKey = document.getElementById("sms-api-key");
+      const smsSenderName = document.getElementById("sms-sender-name");
+      const textbeeGuide = document.getElementById("textbee-guide");
+      const smsApiKeyGroup = document.getElementById("sms-apikey-group");
+      const smsApiKeyLabel = document.getElementById("sms-api-key-label");
+      const smsSavedKeyPill = document.getElementById("sms-saved-key-pill");
+      const semaphoreSenderGroup = document.getElementById("semaphore-sender-group");
+      const smsStatusBadge = document.getElementById("sms-status-badge");
+      const smsTestPhone = document.getElementById("sms-test-phone");
+      const smsTestResult = document.getElementById("sms-test-result");
+      const btnSendTestSms = document.getElementById("btn-send-test-sms");
+
+      let currentSmsState = null;
+
+      function syncSmsProviderUI() {
+        const p = smsProvider.value;
+        textbeeGuide.hidden = p !== "textbee";
+        smsApiKeyGroup.hidden = p === "demo";
+        semaphoreSenderGroup.hidden = p !== "semaphore";
+        smsApiKeyLabel.textContent = p === "textbee" ? "TextBee API Key" : "Semaphore API Key";
+      }
+
+      function renderSmsSettings(data) {
+        currentSmsState = data;
+        smsEnabled.checked = Boolean(data.enabled);
+        smsProvider.value = data.provider || "demo";
+        smsSenderName.value = data.senderName || "CAPYWAIT";
+        smsApiKey.value = "";
+
+        if (data.hasApiKey) {
+          smsSavedKeyPill.hidden = false;
+          smsSavedKeyPill.textContent = `Saved (${data.maskedApiKey})`;
+        } else {
+          smsSavedKeyPill.hidden = true;
+        }
+
+        if (data.isRealSms) {
+          smsStatusBadge.className = "badge badge-open";
+          smsStatusBadge.innerHTML = `<span class="badge-dot"></span> ${data.provider === "textbee" ? "TextBee Live" : "Semaphore Live"}`;
+        } else {
+          smsStatusBadge.className = "badge badge-neutral";
+          smsStatusBadge.innerHTML = `<span class="badge-dot"></span> Demo Mode`;
+        }
+
+        syncSmsProviderUI();
+      }
+
+      smsProvider.addEventListener("change", syncSmsProviderUI);
+
+      document.getElementById("sms-settings-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const payload = {
+          provider: smsProvider.value,
+          senderName: smsSenderName.value.trim() || "CAPYWAIT",
+          enabled: smsEnabled.checked
+        };
+        if (smsApiKey.value.trim()) {
+          payload.apiKey = smsApiKey.value.trim();
+        }
+
+        const btn = document.getElementById("btn-save-sms");
+        btn.disabled = true;
+        try {
+          const updated = await window.CapyApp.api("/api/sms-settings", {
+            method: "PATCH",
+            body: payload
+          });
+          renderSmsSettings(updated);
+          window.CapyApp.toast("SMS Gateway settings saved!", "success");
+        } catch (err) {
+          window.CapyApp.toast(err.message || "Could not save SMS settings.", "error");
+        } finally {
+          btn.disabled = false;
+        }
+      });
+
+      btnSendTestSms.addEventListener("click", async () => {
+        const phone = smsTestPhone.value.trim();
+        smsTestResult.textContent = "";
+        smsTestResult.classList.remove("visible", "success");
+
+        if (!phone) {
+          smsTestResult.textContent = "Enter your mobile number (e.g. 0917 123 4567) to send a test SMS.";
+          smsTestResult.classList.add("visible");
+          smsTestPhone.focus();
+          return;
+        }
+
+        btnSendTestSms.disabled = true;
+        btnSendTestSms.textContent = "Sending...";
+        try {
+          const body = {
+            phone,
+            provider: smsProvider.value,
+            senderName: smsSenderName.value.trim() || "CAPYWAIT"
+          };
+          if (smsApiKey.value.trim()) body.apiKey = smsApiKey.value.trim();
+
+          const res = await fetch("/api/sms-settings/test", {
+            method: "POST",
+            credentials: "same-origin",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body)
+          });
+          const data = await res.json().catch(() => ({}));
+
+          if (res.ok && data.ok) {
+            const msg = data.provider === "demo"
+              ? (data.note || "Demo Mode active — simulated alert OK. Select TextBee or Semaphore for real carrier texts.")
+              : `Test SMS sent via ${data.provider === "textbee" ? "TextBee" : "Semaphore"} to ${data.phone}! Check your phone Messages app.`;
+            smsTestResult.textContent = msg;
+            smsTestResult.classList.add("visible", "success");
+            window.CapyApp.toast(msg, "success");
+          } else {
+            const errMsg = data.errorDetail || data.error || "Test SMS failed. Check your API key or linked Android phone.";
+            smsTestResult.textContent = errMsg;
+            smsTestResult.classList.add("visible");
+            window.CapyApp.toast(errMsg, "error");
+          }
+        } catch (err) {
+          smsTestResult.textContent = err.message || "Network error sending test SMS.";
+          smsTestResult.classList.add("visible");
+        } finally {
+          btnSendTestSms.disabled = false;
+          btnSendTestSms.textContent = "Send Test SMS";
+        }
+      });
+
+      const smsInitial = await window.CapyApp.api("/api/sms-settings");
+      renderSmsSettings(smsInitial);
+
+      // ===================================================================
+      // Change Password Modal
+      // ===================================================================
+      const pwModal = document.getElementById("password-modal");
+      const pwForm = document.getElementById("password-form");
+      const pwMsg = document.getElementById("pw-message");
+
+      function closePwModal() {
+        pwModal.hidden = true;
+        pwForm.reset();
+        pwMsg.textContent = "";
+        pwMsg.classList.remove("visible", "success");
+      }
+
+      document.getElementById("btn-open-password-modal").addEventListener("click", () => {
+        pwModal.hidden = false;
+      });
+      document.getElementById("pw-modal-close").addEventListener("click", closePwModal);
+      document.getElementById("pw-cancel").addEventListener("click", closePwModal);
+      pwModal.addEventListener("click", (e) => { if (e.target === pwModal) closePwModal(); });
+
+      pwForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        pwMsg.classList.remove("visible", "success");
+
+        const currentPassword = document.getElementById("pw-current").value;
+        const newPassword = document.getElementById("pw-new").value;
+        const confirmPassword = document.getElementById("pw-confirm").value;
+
+        if (!currentPassword) {
+          pwMsg.textContent = "Enter your current password.";
+          pwMsg.classList.add("visible");
+          return;
+        }
+        if (newPassword.length < 6) {
+          pwMsg.textContent = "New password must be at least 6 characters.";
+          pwMsg.classList.add("visible");
+          return;
+        }
+        if (newPassword !== confirmPassword) {
+          pwMsg.textContent = "New passwords do not match.";
+          pwMsg.classList.add("visible");
+          return;
+        }
+
+        try {
+          await window.CapyApp.api("/api/profile/password", {
+            method: "POST",
+            body: { currentPassword, newPassword }
+          });
+          closePwModal();
+          window.CapyApp.toast("Password updated successfully!", "success");
+        } catch (err) {
+          pwMsg.textContent = err.message || "Could not change password.";
+          pwMsg.classList.add("visible");
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

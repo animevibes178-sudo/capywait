@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>About Capywait</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Authenticated Shell (shown when logged in) -->
+  <div class="app-shell" id="auth-shell" hidden>
+    <div id="sidebar-mount"></div>
+    <div class="app-main">
+      <div id="header-mount"></div>
+      <main class="app-content" id="auth-about-slot"></main>
+    </div>
+  </div>
+
+  <!-- Public Shell (shown when logged out — NO Profile/Settings links) -->
+  <div class="page" id="public-shell" hidden>
+    <header class="topbar">
+      <a class="wordmark" href="index.html">
+        <svg class="gear-logo" viewBox="0 0 48 48" aria-hidden="true">
+          <path d="M20 3h8l1.4 5.2a17 17 0 0 1 3.3 1.4l4.7-2.6 5.7 5.7-2.6 4.7a17 17 0 0 1 1.4 3.3L47 22v8l-5.2 1.4a17 17 0 0 1-1.4 3.3l2.6 4.7-5.7 5.7-4.7-2.6a17 17 0 0 1-3.3 1.4L28 49h-8l-1.4-5.2a17 17 0 0 1-3.3-1.4l-4.7 2.6-5.7-5.7 2.6-4.7a17 17 0 0 1-1.4-3.3L1 30v-8l5.2-1.4a17 17 0 0 1 1.4-3.3L5 12.6l5.7-5.7 4.7 2.6a17 17 0 0 1 3.3-1.4L20 3Z" transform="translate(0 -2) scale(.98)" fill="currentColor"/>
+          <circle cx="24" cy="24" r="13" fill="#fff"/>
+          <path d="M24 16v8l5 3" fill="none" stroke="currentColor" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <span><span class="nav-capy">Capy</span><span class="blue">wait</span></span>
+      </a>
+      <nav class="nav-links" aria-label="Public navigation">
+        <a href="index.html">Home</a>
+        <a href="join.html?service=capywait-dental">Customer Demo</a>
+        <a href="about.html" class="active">About</a>
+      </nav>
+      <div class="topbar-actions">
+        <a class="btn btn-primary btn-sm" href="index.html">Log In →</a>
+      </div>
+    </header>
+    <main class="app-content" id="public-about-slot" style="max-width:980px;"></main>
+    <div class="wave wave-back" aria-hidden="true"></div>
+    <div class="wave wave-front" aria-hidden="true"></div>
+  </div>
+
+  <template id="about-content-template">
+    <section class="profile-hero" style="margin-bottom:22px;">
+      <div class="profile-hero-left">
+        <img class="profile-avatar" src="/mascot.png" alt="Capywait mascot" style="width:92px;height:92px;">
+        <div>
+          <div class="profile-name-row">
+            <h2 style="font-size:26px;"><span>Capy</span><span class="blue">wait</span></h2>
+            <span class="badge badge-blue">Version 1.0.0</span>
+          </div>
+          <p class="profile-email" style="font-size:14.5px;">Skip the line, not the moment.</p>
+        </div>
+      </div>
+      <a href="/join.html?service=capywait-dental" class="btn btn-primary">Try Live Customer Queue →</a>
+    </section>
+
+    <section class="card" style="margin-bottom:20px;">
+      <h3 class="card-title" style="font-size:18px;margin-bottom:10px;">What is Capywait?</h3>
+      <p style="margin:0;color:var(--text-muted);font-size:13.5px;line-height:1.7;">
+        Capywait is a lightweight digital customer queue management system built for clinics, school registrars, salons, cafes, and service counters. Instead of crowding a waiting room or holding paper stubs, customers simply scan a QR code on their phone, see their real-time place in line, and receive automatic SMS alerts when they are 2 tickets away.
+      </p>
+    </section>
+
+    <div class="about-grid">
+      <article class="card">
+        <div class="step-num-badge">1</div>
+        <h3 class="card-title" style="margin-bottom:8px;">For Admins & Staff</h3>
+        <p style="margin:0;color:var(--text-muted);font-size:13px;line-height:1.6;">
+          Create a service in 30 seconds, print the generated A4 QR standee poster, and run the live counter with one-click <strong>Mark as Done</strong>, <strong>Call Next</strong>, and <strong>Skip / No-Show</strong> controls so absent customers never stall the line.
+        </p>
+      </article>
+
+      <article class="card">
+        <div class="step-num-badge">2</div>
+        <h3 class="card-title" style="margin-bottom:8px;">For Customers (Zero Login)</h3>
+        <p style="margin:0;color:var(--text-muted);font-size:13px;line-height:1.6;">
+          Customers scan the QR code, enter their name and mobile number, and immediately receive a persistent mobile ticket that survives browser refreshes and updates live every 2 seconds.
+        </p>
+      </article>
+
+      <article class="card">
+        <div class="step-num-badge">3</div>
+        <h3 class="card-title" style="margin-bottom:8px;">Smart Wait Times & SMS</h3>
+        <p style="margin:0;color:var(--text-muted);font-size:13px;line-height:1.6;">
+          Wait times are calculated dynamically from the actual number of people ahead and your service duration. When a customer reaches 2 tickets away, Capywait automatically logs and dispatches an SMS alert (Semaphore PH ready).
+        </p>
+      </article>
+    </div>
+  </template>
+
+  <script src="app.js"></script>
+  <script>
+    (async () => {
+      const user = await window.CapyApp.initAuthLayout({
+        activePage: "about",
+        titleKey: "about_title",
+        fallbackTitle: "About Capywait",
+        allowGuest: true
+      });
+
+      const tpl = document.getElementById("about-content-template");
+      if (user) {
+        document.getElementById("auth-shell").hidden = false;
+        document.getElementById("auth-about-slot").appendChild(tpl.content.cloneNode(true));
+      } else {
+        document.getElementById("public-shell").hidden = false;
+        document.getElementById("public-about-slot").appendChild(tpl.content.cloneNode(true));
+      }
+    })();
+  </script>
+</body>
+</html>

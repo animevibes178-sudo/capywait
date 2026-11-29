@@ -1,0 +1,802 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Join Queue | Capywait</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Slide-down SMS Alert Toast Banner -->
+  <div class="phone-sms-banner" id="phone-sms-banner" role="alert" hidden>
+    <div style="font-size:20px;line-height:1;flex:none;">📩</div>
+    <div class="phone-sms-banner-body">
+      <p class="phone-sms-banner-title" id="phone-sms-title">SMS Alert</p>
+      <p class="phone-sms-banner-msg" id="phone-sms-msg"></p>
+    </div>
+    <button type="button" class="phone-sms-close" id="phone-sms-close" aria-label="Dismiss alert">×</button>
+  </div>
+
+  <div class="customer-page">
+    <main class="phone-shell">
+      <!-- Royal Blue Curved Top Header -->
+      <header class="phone-hero-header">
+        <a class="wordmark" href="javascript:void(0)" aria-label="Capywait">
+          <svg class="gear-logo" viewBox="0 0 48 48" aria-hidden="true">
+            <path d="M20 3h8l1.4 5.2a17 17 0 0 1 3.3 1.4l4.7-2.6 5.7 5.7-2.6 4.7a17 17 0 0 1 1.4 3.3L47 22v8l-5.2 1.4a17 17 0 0 1-1.4 3.3l2.6 4.7-5.7 5.7-4.7-2.6a17 17 0 0 1-3.3 1.4L28 49h-8l-1.4-5.2a17 17 0 0 1-3.3-1.4l-4.7 2.6-5.7-5.7 2.6-4.7a17 17 0 0 1-1.4-3.3L1 30v-8l5.2-1.4a17 17 0 0 1 1.4-3.3L5 12.6l5.7-5.7 4.7 2.6a17 17 0 0 1 3.3-1.4L20 3Z" transform="translate(0 -2) scale(.98)" fill="currentColor"/>
+            <circle cx="24" cy="24" r="13" fill="#1A73E8"/>
+            <path d="M24 16v8l5 3" fill="none" stroke="#fff" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <span>Capywait</span>
+        </a>
+        <p class="phone-hero-tagline">Skip the line, not the moment.</p>
+      </header>
+
+      <div class="phone-body">
+        <!-- Loading / Error State -->
+        <div id="state-loading" class="empty-state" style="padding:36px 10px;">
+          <p style="margin:0;font-weight:600;">Loading queue details...</p>
+        </div>
+
+        <div id="state-error" class="empty-state" hidden>
+          <h3>Queue Not Found</h3>
+          <p id="error-detail">We couldn't find this service. Please scan the QR code again.</p>
+          <a href="/join.html?service=capywait-dental" class="btn btn-primary btn-sm">Open Demo Queue</a>
+        </div>
+
+        <!-- VIEW 1: Scan & Join -->
+        <section id="view-join" hidden>
+          <div class="service-header-block">
+            <div class="service-icon-box" id="service-icon" aria-hidden="true">🏥</div>
+            <div style="min-width:0;">
+              <h1 id="svc-name">Service Name</h1>
+              <p class="service-header-sub" id="svc-meta">8:00 AM - 5:00 PM · ~15 mins/person</p>
+            </div>
+          </div>
+
+          <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px;">
+            <span class="badge badge-open" id="svc-status-pill">
+              <span class="badge-dot"></span> Accepting new tickets
+            </span>
+            <span class="badge badge-neutral" id="join-sms-delivery-pill">In-app phone alerts</span>
+          </div>
+
+          <div class="stat-tiles">
+            <div class="stat-tile">
+              <div class="stat-tile-value blue" id="join-now-serving">—</div>
+              <div class="stat-tile-label">Now serving</div>
+            </div>
+            <div class="stat-tile">
+              <div class="stat-tile-value" id="join-waiting-count">0</div>
+              <div class="stat-tile-label">People waiting</div>
+            </div>
+            <div class="stat-tile">
+              <div class="stat-tile-value amber" id="join-est-wait">0 min</div>
+              <div class="stat-tile-label">Est. wait</div>
+            </div>
+          </div>
+
+          <div id="paused-notice" class="alert-banner warning" hidden>
+            <span>⏸</span>
+            <span>This queue is currently paused and not accepting new tickets right now. Please check back shortly.</span>
+          </div>
+
+          <form id="join-form" class="form-grid" style="gap:14px;" novalidate>
+            <div class="form-group">
+              <label class="form-label" for="customer-name">Your name</label>
+              <input id="customer-name" class="form-control" type="text" placeholder="e.g. Juan Dela Cruz" autocomplete="name" required>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="customer-phone">Mobile number (for alerts)</label>
+              <input id="customer-phone" class="form-control" type="tel" placeholder="e.g. 0917 123 4567" autocomplete="tel" required>
+            </div>
+
+            <p class="message" id="join-error" role="status" aria-live="polite"></p>
+
+            <button type="submit" class="submit-button" id="btn-join-submit">
+              <span>Join the Queue</span>
+              <span class="arrow" aria-hidden="true">→</span>
+            </button>
+
+            <p style="margin:0;text-align:center;font-size:12px;color:var(--text-subtle);font-weight:600;">
+              You'll get a ticket number — no account needed
+            </p>
+          </form>
+        </section>
+
+        <!-- VIEW 2: Live Ticket -->
+        <section id="view-ticket" hidden>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;">
+            <div style="min-width:0;">
+              <div style="font-size:14px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" id="ticket-svc-name">Service</div>
+              <div style="font-size:11.5px;color:var(--text-muted);font-weight:600;" id="ticket-svc-hours"></div>
+            </div>
+            <span class="badge badge-blue" id="ticket-live-pill"><span class="badge-dot"></span> Live</span>
+          </div>
+
+          <!-- Phone Sound & Push Alerts Bar -->
+          <div class="sound-alert-bar" id="sound-alert-bar">
+            <div>
+              <div class="sound-alert-label" id="sound-alert-status">🔔 Phone Sound & Alerts</div>
+              <div class="sound-alert-sub" id="sound-alert-sub">Tap to get chime, vibrate & notifications</div>
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-enable-alerts">Enable</button>
+          </div>
+
+          <!-- Dynamic Status Alert Banner (handles all 4 states) -->
+          <div class="alert-banner info" id="ticket-alert-banner">
+            <span id="ticket-alert-icon">💬</span>
+            <span id="ticket-alert-text">We'll alert you when you're next or ~5 mins away.</span>
+          </div>
+
+          <!-- Perforated Ticket Card -->
+          <div class="ticket-card">
+            <div class="ticket-top">
+              <div class="ticket-eyebrow">YOUR TICKET</div>
+              <div class="ticket-big-num" id="ticket-number">#0</div>
+              <div class="ticket-customer-name" id="ticket-customer-name">Customer</div>
+              <div style="margin-top:10px;display:flex;justify-content:center;gap:6px;flex-wrap:wrap;">
+                <span class="badge badge-warning" id="wrapping-up-badge" hidden>Wrapping up soon (~1-5m)</span>
+                <span class="badge badge-blue" id="wait-updated-badge" hidden>Updated wait time</span>
+              </div>
+            </div>
+
+            <div class="ticket-perforation" aria-hidden="true">
+              <div class="ticket-dash"></div>
+            </div>
+
+            <div class="ticket-bottom">
+              <div class="stat-tiles" style="margin-bottom:8px;">
+                <div class="stat-tile">
+                  <div class="stat-tile-value blue" id="ticket-now-serving">—</div>
+                  <div class="stat-tile-label">Now serving</div>
+                </div>
+                <div class="stat-tile">
+                  <div class="stat-tile-value" id="ticket-ahead">0</div>
+                  <div class="stat-tile-label">Ahead of you</div>
+                </div>
+                <div class="stat-tile" id="ticket-wait-tile">
+                  <div class="stat-tile-value amber" id="ticket-est-wait">0 min</div>
+                  <div class="stat-tile-label">Est. wait</div>
+                </div>
+              </div>
+
+              <div class="progress-track" aria-label="Queue progress">
+                <div class="progress-fill" id="ticket-progress" style="width:15%;"></div>
+              </div>
+              <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--text-subtle);font-weight:600;gap:8px;">
+                <span id="ticket-progress-label">Updating live every 2s</span>
+                <span id="ticket-sms-mode-note"></span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Recent Alerts Feed -->
+          <div class="recent-alerts-box" id="recent-alerts-box" hidden>
+            <p class="recent-alerts-title">📩 Recent Queue Alerts</p>
+            <div id="recent-alerts-list"></div>
+          </div>
+
+          <div id="ticket-active-actions">
+            <button type="button" class="btn btn-danger-outline btn-block" id="btn-leave-queue">Leave Queue</button>
+          </div>
+
+          <div id="ticket-finished-actions" hidden>
+            <button type="button" class="submit-button" id="btn-rejoin-queue">
+              <span>Join Queue Again</span>
+              <span class="arrow" aria-hidden="true">→</span>
+            </button>
+          </div>
+        </section>
+
+        <footer style="margin-top:22px;padding-top:14px;border-top:1px solid var(--border);text-align:center;font-size:11.5px;color:var(--text-subtle);">
+          Need help? <a href="/support.html" class="text-link" style="font-size:11.5px;">Contact Support</a>
+        </footer>
+      </div>
+    </main>
+
+    <div class="wave wave-back" aria-hidden="true"></div>
+    <div class="wave wave-front" aria-hidden="true"></div>
+  </div>
+
+  <script src="app.js"></script>
+  <script>
+    (async () => {
+      const urlParams = new URLSearchParams(window.location.search);
+      const slug = (urlParams.get("service") || "capywait-dental").trim().toLowerCase();
+      const STORAGE_KEY = `capywait_active_ticket_${slug}`;
+      const INITIAL_WAIT_KEY = `capywait_initial_wait_${slug}`;
+      const ALERTS_ENABLED_KEY = "capywait_phone_alerts_enabled";
+
+      const stateLoading = document.getElementById("state-loading");
+      const stateError = document.getElementById("state-error");
+      const errorDetail = document.getElementById("error-detail");
+      const viewJoin = document.getElementById("view-join");
+      const viewTicket = document.getElementById("view-ticket");
+
+      // Slide-down SMS banner elements
+      const smsBanner = document.getElementById("phone-sms-banner");
+      const smsTitle = document.getElementById("phone-sms-title");
+      const smsMsg = document.getElementById("phone-sms-msg");
+      const smsClose = document.getElementById("phone-sms-close");
+      let smsBannerTimer = null;
+
+      // Sound/Alerts bar elements
+      const soundAlertStatus = document.getElementById("sound-alert-status");
+      const soundAlertSub = document.getElementById("sound-alert-sub");
+      const btnEnableAlerts = document.getElementById("btn-enable-alerts");
+
+      // View 1 elements
+      const serviceIcon = document.getElementById("service-icon");
+      const svcName = document.getElementById("svc-name");
+      const svcMeta = document.getElementById("svc-meta");
+      const svcStatusPill = document.getElementById("svc-status-pill");
+      const joinSmsDeliveryPill = document.getElementById("join-sms-delivery-pill");
+      const joinNowServing = document.getElementById("join-now-serving");
+      const joinWaitingCount = document.getElementById("join-waiting-count");
+      const joinEstWait = document.getElementById("join-est-wait");
+      const pausedNotice = document.getElementById("paused-notice");
+      const joinForm = document.getElementById("join-form");
+      const customerNameInput = document.getElementById("customer-name");
+      const customerPhoneInput = document.getElementById("customer-phone");
+      const joinError = document.getElementById("join-error");
+      const btnJoinSubmit = document.getElementById("btn-join-submit");
+
+      // View 2 elements
+      const ticketSvcName = document.getElementById("ticket-svc-name");
+      const ticketSvcHours = document.getElementById("ticket-svc-hours");
+      const ticketLivePill = document.getElementById("ticket-live-pill");
+      const ticketAlertBanner = document.getElementById("ticket-alert-banner");
+      const ticketAlertIcon = document.getElementById("ticket-alert-icon");
+      const ticketAlertText = document.getElementById("ticket-alert-text");
+      const ticketNumberEl = document.getElementById("ticket-number");
+      const ticketCustomerNameEl = document.getElementById("ticket-customer-name");
+      const wrappingUpBadge = document.getElementById("wrapping-up-badge");
+      const waitUpdatedBadge = document.getElementById("wait-updated-badge");
+      const ticketNowServingEl = document.getElementById("ticket-now-serving");
+      const ticketAheadEl = document.getElementById("ticket-ahead");
+      const ticketWaitTile = document.getElementById("ticket-wait-tile");
+      const ticketEstWaitEl = document.getElementById("ticket-est-wait");
+      const ticketProgressEl = document.getElementById("ticket-progress");
+      const ticketProgressLabel = document.getElementById("ticket-progress-label");
+      const ticketSmsModeNote = document.getElementById("ticket-sms-mode-note");
+      const recentAlertsBox = document.getElementById("recent-alerts-box");
+      const recentAlertsList = document.getElementById("recent-alerts-list");
+      const ticketActiveActions = document.getElementById("ticket-active-actions");
+      const ticketFinishedActions = document.getElementById("ticket-finished-actions");
+      const btnLeaveQueue = document.getElementById("btn-leave-queue");
+      const btnRejoinQueue = document.getElementById("btn-rejoin-queue");
+
+      let activeTicketId = null;
+      let pollTimer = null;
+      let audioCtx = null;
+      let phoneAlertsEnabled = localStorage.getItem(ALERTS_ENABLED_KEY) === "1";
+      let lastObservedEstWait = null;
+      let lastObservedTargetMin = null;
+      let waitFlashTimer = null;
+
+      // ===================================================================
+      // Web Audio API Pleasant Chime + Vibration + Browser Notifications
+      // ===================================================================
+      function playChime() {
+        try {
+          const Ctx = window.AudioContext || window.webkitAudioContext;
+          if (!Ctx) return;
+          if (!audioCtx) audioCtx = new Ctx();
+          if (audioCtx.state === "suspended") audioCtx.resume();
+
+          const now = audioCtx.currentTime;
+          const notes = [659.25, 880.0];
+          notes.forEach((freq, i) => {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = "sine";
+            osc.frequency.setValueAtTime(freq, now + i * 0.16);
+            gain.gain.setValueAtTime(0.001, now + i * 0.16);
+            gain.gain.exponentialRampToValueAtTime(0.22, now + i * 0.16 + 0.03);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.16 + 0.34);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start(now + i * 0.16);
+            osc.stop(now + i * 0.16 + 0.36);
+          });
+        } catch (_) {}
+      }
+
+      function vibratePhone() {
+        try {
+          if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+        } catch (_) {}
+      }
+
+      function updateSoundButtonUI() {
+        if (phoneAlertsEnabled) {
+          soundAlertStatus.textContent = "🔔 Sound & Alerts Active";
+          soundAlertSub.textContent = "Chime, vibration & alerts ready on this phone";
+          btnEnableAlerts.textContent = "Mute";
+          btnEnableAlerts.className = "btn btn-secondary btn-sm";
+        } else {
+          soundAlertStatus.textContent = "🔔 Phone Sound & Alerts";
+          soundAlertSub.textContent = "Tap to enable chime, vibrate & notifications";
+          btnEnableAlerts.textContent = "Enable";
+          btnEnableAlerts.className = "btn btn-primary btn-sm";
+        }
+      }
+
+      btnEnableAlerts.addEventListener("click", async () => {
+        if (phoneAlertsEnabled) {
+          phoneAlertsEnabled = false;
+          localStorage.setItem(ALERTS_ENABLED_KEY, "0");
+          updateSoundButtonUI();
+          window.CapyApp.toast("Phone sound alerts muted.", "info");
+          return;
+        }
+
+        phoneAlertsEnabled = true;
+        localStorage.setItem(ALERTS_ENABLED_KEY, "1");
+        playChime();
+        try {
+          if (navigator.vibrate) navigator.vibrate([120]);
+        } catch (_) {}
+
+        if ("Notification" in window && Notification.permission === "default") {
+          try {
+            await Notification.requestPermission();
+          } catch (_) {}
+        }
+
+        updateSoundButtonUI();
+        window.CapyApp.toast("Phone sound & alerts enabled!", "success");
+      });
+      updateSoundButtonUI();
+
+      function showSmsSlideBanner(phoneDisplay, messageText) {
+        if (smsBannerTimer) clearTimeout(smsBannerTimer);
+        smsTitle.textContent = `SMS Alert to ${phoneDisplay}`;
+        smsMsg.textContent = messageText;
+        smsBanner.hidden = false;
+        smsBannerTimer = setTimeout(() => {
+          smsBanner.hidden = true;
+        }, 9000);
+      }
+
+      smsClose.addEventListener("click", () => {
+        if (smsBannerTimer) clearTimeout(smsBannerTimer);
+        smsBanner.hidden = true;
+      });
+
+      function getSeenAlertsKey(ticketId) {
+        return `capywait_seen_alerts_${ticketId}`;
+      }
+
+      function getSeenAlertIds(ticketId) {
+        try {
+          const parsed = JSON.parse(localStorage.getItem(getSeenAlertsKey(ticketId)) || "[]");
+          return new Set(Array.isArray(parsed) ? parsed : []);
+        } catch (_) {
+          return new Set();
+        }
+      }
+
+      function saveSeenAlertIds(ticketId, set) {
+        localStorage.setItem(getSeenAlertsKey(ticketId), JSON.stringify(Array.from(set)));
+      }
+
+      function processIncomingAlerts(ticket, latestAlerts) {
+        if (!Array.isArray(latestAlerts) || !latestAlerts.length) {
+          recentAlertsBox.hidden = true;
+          return;
+        }
+
+        recentAlertsBox.hidden = false;
+        recentAlertsList.innerHTML = latestAlerts.slice(0, 4).map((a) => `
+          <div class="recent-alert-item">
+            <div>${window.CapyApp.escapeHtml(a.message)}</div>
+            <span class="recent-alert-time">${window.CapyApp.escapeHtml(window.CapyApp.formatDateTime(a.createdAt))} · ${a.deliveryStatus === "sent" ? "Real SMS Sent" : "In-App Alert"}</span>
+          </div>
+        `).join("");
+
+        const seen = getSeenAlertIds(ticket.id);
+        const unseen = latestAlerts.filter((a) => !seen.has(a.id));
+
+        if (!unseen.length) return;
+
+        unseen.forEach((a) => seen.add(a.id));
+        saveSeenAlertIds(ticket.id, seen);
+
+        const newest = unseen[0];
+        showSmsSlideBanner(ticket.phone || newest.phone, newest.message);
+
+        if (phoneAlertsEnabled) {
+          playChime();
+          vibratePhone();
+        }
+
+        if ("Notification" in window && Notification.permission === "granted") {
+          try {
+            new Notification("Capywait Queue Alert", {
+              body: newest.message,
+              tag: `capywait-alert-${newest.id}`
+            });
+          } catch (_) {}
+        }
+      }
+
+      function flashWaitTimeUpdated() {
+        waitUpdatedBadge.hidden = false;
+        ticketWaitTile.classList.remove("wait-updated-flash");
+        void ticketWaitTile.offsetWidth;
+        ticketWaitTile.classList.add("wait-updated-flash");
+
+        if (waitFlashTimer) clearTimeout(waitFlashTimer);
+        waitFlashTimer = setTimeout(() => {
+          waitUpdatedBadge.hidden = true;
+        }, 4500);
+      }
+
+      function getCategoryEmoji(category) {
+        const c = String(category || "").toLowerCase();
+        if (c.includes("dental") || c.includes("medical")) return "🦷";
+        if (c.includes("salon") || c.includes("spa")) return "💇";
+        if (c.includes("school") || c.includes("registrar")) return "🎓";
+        if (c.includes("food") || c.includes("cafe")) return "☕";
+        if (c.includes("bank") || c.includes("finance")) return "🏦";
+        if (c.includes("gov")) return "🏛️";
+        if (c.includes("repair") || c.includes("auto")) return "🔧";
+        return "🎟️";
+      }
+
+      function persistTicket(ticketId, serviceSlug) {
+        activeTicketId = Number(ticketId);
+        localStorage.setItem(STORAGE_KEY, String(activeTicketId));
+        const nextUrl = new URL(window.location.href);
+        nextUrl.searchParams.set("service", serviceSlug || slug);
+        nextUrl.searchParams.set("ticket", String(activeTicketId));
+        window.history.replaceState({}, "", nextUrl);
+      }
+
+      function clearPersistedTicket() {
+        activeTicketId = null;
+        lastObservedEstWait = null;
+        lastObservedTargetMin = null;
+        localStorage.removeItem(STORAGE_KEY);
+        localStorage.removeItem(INITIAL_WAIT_KEY);
+        const nextUrl = new URL(window.location.href);
+        nextUrl.searchParams.set("service", slug);
+        nextUrl.searchParams.delete("ticket");
+        window.history.replaceState({}, "", nextUrl);
+      }
+
+      function stopPolling() {
+        if (pollTimer) {
+          clearInterval(pollTimer);
+          pollTimer = null;
+        }
+      }
+
+      function setJoinError(text) {
+        joinError.textContent = text;
+        joinError.classList.toggle("visible", Boolean(text));
+      }
+
+      function renderServiceInfo(data) {
+        const { service, nowServingNumber, waitingCount, estWaitMinutes, currentIsOvertime, smsMode } = data;
+        document.title = `${service.name} | Capywait`;
+        serviceIcon.textContent = getCategoryEmoji(service.category);
+        svcName.textContent = service.name;
+        svcMeta.textContent = `${window.CapyApp.formatTime12h(service.openTime)} – ${window.CapyApp.formatTime12h(service.closeTime)} · ~${service.estServiceMinutes} mins/person`;
+
+        const isOpen = service.status === "open";
+        svcStatusPill.className = `badge ${isOpen ? "badge-open" : "badge-paused"}`;
+        svcStatusPill.innerHTML = isOpen
+          ? `<span class="badge-dot"></span> Accepting new tickets`
+          : `<span class="badge-dot"></span> Queue Paused`;
+
+        if (smsMode && smsMode.isRealSms) {
+          joinSmsDeliveryPill.className = "badge badge-blue";
+          joinSmsDeliveryPill.textContent = "📩 Real SMS alerts active";
+        } else {
+          joinSmsDeliveryPill.className = "badge badge-neutral";
+          joinSmsDeliveryPill.textContent = "🔔 Live browser phone alerts";
+        }
+
+        pausedNotice.hidden = isOpen;
+        customerNameInput.disabled = !isOpen;
+        customerPhoneInput.disabled = !isOpen;
+        btnJoinSubmit.disabled = !isOpen;
+
+        joinNowServing.textContent = nowServingNumber ? `#${nowServingNumber}` : "—";
+        joinWaitingCount.textContent = String(waitingCount);
+        joinEstWait.textContent = (waitingCount === 0 && currentIsOvertime)
+          ? "~1-5m"
+          : (estWaitMinutes > 0 ? window.CapyApp.formatWait(estWaitMinutes, true) : "0 min");
+      }
+
+      async function loadPublicService() {
+        const data = await window.CapyApp.api(`/api/public/services/${encodeURIComponent(slug)}`);
+        renderServiceInfo(data);
+        return data;
+      }
+
+      function renderTicketState(data) {
+        const {
+          ticket,
+          service,
+          nowServingNumber,
+          currentTargetMinutes,
+          currentIsOvertime,
+          aheadOfYou,
+          estWaitMinutes,
+          smsMode,
+          latestAlerts
+        } = data;
+
+        document.title = `Ticket #${ticket.ticketNumber} · ${service.name} | Capywait`;
+        ticketSvcName.textContent = service.name;
+        ticketSvcHours.textContent = `${window.CapyApp.formatTime12h(service.openTime)} – ${window.CapyApp.formatTime12h(service.closeTime)}`;
+
+        ticketNumberEl.textContent = `#${ticket.ticketNumber}`;
+        ticketCustomerNameEl.textContent = ticket.customerName;
+        ticketNowServingEl.textContent = nowServingNumber ? `#${nowServingNumber}` : "—";
+        ticketAheadEl.textContent = String(aheadOfYou);
+
+        const isNextAndOvertime = ticket.status === "waiting" && aheadOfYou === 1 && currentIsOvertime;
+        wrappingUpBadge.hidden = !isNextAndOvertime;
+
+        // Flash smooth highlight if admin changed client's target time or wait time jumped
+        if (ticket.status === "waiting" && lastObservedTargetMin !== null && currentTargetMinutes !== lastObservedTargetMin) {
+          flashWaitTimeUpdated();
+        } else if (ticket.status === "waiting" && lastObservedEstWait !== null && Math.abs(estWaitMinutes - lastObservedEstWait) >= 2) {
+          flashWaitTimeUpdated();
+        }
+        lastObservedEstWait = estWaitMinutes;
+        lastObservedTargetMin = currentTargetMinutes;
+
+        if (isNextAndOvertime) {
+          ticketEstWaitEl.textContent = "~1-5m";
+        } else {
+          ticketEstWaitEl.textContent = estWaitMinutes > 0
+            ? window.CapyApp.formatWait(estWaitMinutes, true)
+            : "0 min";
+        }
+
+        ticketSmsModeNote.textContent = (smsMode && smsMode.isRealSms)
+          ? "📩 Real SMS active"
+          : "🔔 In-app browser alerts";
+
+        // Track initial estimated wait for smooth progress bar countdown
+        let initialWait = Number(localStorage.getItem(INITIAL_WAIT_KEY));
+        if (!Number.isFinite(initialWait) || initialWait < estWaitMinutes) {
+          initialWait = Math.max(estWaitMinutes, service.estServiceMinutes || 15);
+          localStorage.setItem(INITIAL_WAIT_KEY, String(initialWait));
+        }
+
+        if (ticket.status === "waiting" && aheadOfYou > 2 && estWaitMinutes > 5) {
+          ticketLivePill.className = "badge badge-blue";
+          ticketLivePill.innerHTML = `<span class="badge-dot"></span> Waiting`;
+
+          ticketAlertBanner.className = "alert-banner info";
+          ticketAlertIcon.textContent = "💬";
+          ticketAlertText.textContent = (smsMode && smsMode.isRealSms)
+            ? "We'll text your phone when you're next or ~5 mins away."
+            : "Keep this page open — we'll alert your phone when you're next or ~5 mins away.";
+
+          const pct = Math.max(12, Math.min(82, Math.round(((initialWait - estWaitMinutes) / Math.max(initialWait, 1)) * 100) + 12));
+          ticketProgressEl.className = "progress-fill";
+          ticketProgressEl.style.width = `${pct}%`;
+          ticketProgressLabel.textContent = `~${estWaitMinutes} min remaining`;
+
+          ticketActiveActions.hidden = false;
+          ticketFinishedActions.hidden = true;
+        } else if (ticket.status === "waiting") {
+          ticketLivePill.className = "badge badge-warning";
+          ticketLivePill.innerHTML = `<span class="badge-dot"></span> Almost Up`;
+
+          ticketAlertBanner.className = "alert-banner warning";
+          ticketAlertIcon.textContent = "⚡";
+          if (isNextAndOvertime) {
+            ticketAlertText.textContent = "You're NEXT! Current client is wrapping up soon (~1-5m) — please head near the counter.";
+          } else if (aheadOfYou <= 1) {
+            ticketAlertText.textContent = `You're NEXT! About ~${Math.max(1, estWaitMinutes)} min left — please head near the counter.`;
+          } else {
+            ticketAlertText.textContent = `Almost up! ${aheadOfYou} ahead (~${Math.max(1, estWaitMinutes)} min left) — stay nearby.`;
+          }
+
+          const pct = isNextAndOvertime ? 95 : aheadOfYou === 0 ? 95 : estWaitMinutes <= 5 ? 90 : aheadOfYou === 1 ? 85 : 76;
+          ticketProgressEl.className = "progress-fill almost";
+          ticketProgressEl.style.width = `${pct}%`;
+          ticketProgressLabel.textContent = isNextAndOvertime ? "Wrapping up soon!" : "Almost your turn!";
+
+          ticketActiveActions.hidden = false;
+          ticketFinishedActions.hidden = true;
+        } else if (ticket.status === "serving") {
+          ticketLivePill.className = "badge badge-open";
+          ticketLivePill.innerHTML = `<span class="badge-dot"></span> Serving Now`;
+
+          ticketAlertBanner.className = "alert-banner serving";
+          ticketAlertIcon.textContent = "🎉";
+          ticketAlertText.textContent = "IT'S YOUR TURN! Please proceed to the counter now.";
+
+          ticketProgressEl.className = "progress-fill serving";
+          ticketProgressEl.style.width = "100%";
+          ticketProgressLabel.textContent = "Now serving at counter!";
+
+          ticketActiveActions.hidden = true;
+          ticketFinishedActions.hidden = true;
+        } else {
+          stopPolling();
+          const stateMeta = {
+            done: {
+              pill: "badge-open",
+              pillText: "Completed",
+              icon: "✓",
+              msg: "Your visit is complete! Thank you for using Capywait."
+            },
+            cancelled: {
+              pill: "badge-neutral",
+              pillText: "Left Queue",
+              icon: "👋",
+              msg: "You have left the queue. You can join again anytime."
+            },
+            skipped: {
+              pill: "badge-danger",
+              pillText: "No-Show",
+              icon: "⚠",
+              msg: "Your ticket was marked as skipped (no-show). Please rejoin if you still need service."
+            }
+          }[ticket.status] || {
+            pill: "badge-neutral",
+            pillText: ticket.status,
+            icon: "i",
+            msg: "This ticket is no longer active."
+          };
+
+          ticketLivePill.className = `badge ${stateMeta.pill}`;
+          ticketLivePill.innerHTML = `<span class="badge-dot"></span> ${stateMeta.pillText}`;
+
+          ticketAlertBanner.className = "alert-banner done";
+          ticketAlertIcon.textContent = stateMeta.icon;
+          ticketAlertText.textContent = stateMeta.msg;
+
+          ticketProgressEl.className = "progress-fill serving";
+          ticketProgressEl.style.width = ticket.status === "done" ? "100%" : "0%";
+          ticketProgressLabel.textContent = stateMeta.pillText;
+
+          ticketActiveActions.hidden = true;
+          ticketFinishedActions.hidden = false;
+        }
+
+        processIncomingAlerts(ticket, latestAlerts);
+      }
+
+      async function pollTicket() {
+        if (!activeTicketId) return;
+        try {
+          const data = await window.CapyApp.api(`/api/public/tickets/${activeTicketId}`);
+          renderTicketState(data);
+        } catch (err) {
+          if (err.status === 404) {
+            clearPersistedTicket();
+            showJoinView();
+          }
+        }
+      }
+
+      function showJoinView() {
+        stopPolling();
+        stateLoading.hidden = true;
+        stateError.hidden = true;
+        viewTicket.hidden = true;
+        viewJoin.hidden = false;
+
+        loadPublicService().catch((err) => {
+          viewJoin.hidden = true;
+          stateError.hidden = false;
+          errorDetail.textContent = err.message || "Service not found.";
+        });
+        pollTimer = setInterval(() => {
+          loadPublicService().catch(() => {});
+        }, 3000);
+      }
+
+      async function showTicketView(ticketId) {
+        stopPolling();
+        try {
+          const data = await window.CapyApp.api(`/api/public/tickets/${ticketId}`);
+          persistTicket(data.ticket.id, data.service.slug);
+          stateLoading.hidden = true;
+          stateError.hidden = true;
+          viewJoin.hidden = true;
+          viewTicket.hidden = false;
+          renderTicketState(data);
+
+          if (data.ticket.status === "waiting" || data.ticket.status === "serving") {
+            pollTimer = setInterval(pollTicket, 2000);
+          }
+        } catch (err) {
+          clearPersistedTicket();
+          showJoinView();
+        }
+      }
+
+      joinForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        setJoinError("");
+
+        const customerName = customerNameInput.value.trim();
+        const phone = customerPhoneInput.value.trim();
+
+        if (customerName.length < 2) {
+          setJoinError("Please enter your full name.");
+          customerNameInput.focus();
+          return;
+        }
+        const digits = phone.replace(/[^0-9]/g, "");
+        if (!(/^09\d{9}$/.test(digits) || /^639\d{9}$/.test(digits) || /^\+?[1-9]\d{9,14}$/.test(phone.replace(/[\s\-()]/g, "")))) {
+          setJoinError("Enter a valid mobile number (e.g. 0917 123 4567).");
+          customerPhoneInput.focus();
+          return;
+        }
+
+        btnJoinSubmit.disabled = true;
+        try {
+          const data = await window.CapyApp.api(`/api/public/services/${encodeURIComponent(slug)}/join`, {
+            method: "POST",
+            body: { customerName, phone }
+          });
+
+          localStorage.setItem(INITIAL_WAIT_KEY, String(Math.max(data.estWaitMinutes, data.service.estServiceMinutes || 15)));
+          persistTicket(data.ticket.id, data.service.slug);
+          window.CapyApp.toast(`You're in line! Ticket #${data.ticket.ticketNumber}`, "success");
+          await showTicketView(data.ticket.id);
+        } catch (err) {
+          setJoinError(err.message || "Could not join the queue.");
+          btnJoinSubmit.disabled = false;
+        }
+      });
+
+      btnLeaveQueue.addEventListener("click", async () => {
+        if (!activeTicketId) return;
+        const ok = await window.CapyApp.confirmModal({
+          title: "Leave the Queue?",
+          message: "You will give up your current ticket number and need to rejoin if you change your mind.",
+          confirmText: "Leave Queue",
+          danger: true
+        });
+        if (!ok) return;
+
+        try {
+          const data = await window.CapyApp.api(`/api/public/tickets/${activeTicketId}/leave`, { method: "POST" });
+          renderTicketState(data);
+          window.CapyApp.toast("You have left the queue.", "info");
+        } catch (err) {
+          window.CapyApp.toast(err.message, "error");
+        }
+      });
+
+      btnRejoinQueue.addEventListener("click", () => {
+        clearPersistedTicket();
+        joinForm.reset();
+        setJoinError("");
+        showJoinView();
+      });
+
+      const urlTicketId = urlParams.get("ticket");
+      const storedTicketId = localStorage.getItem(STORAGE_KEY);
+      const restoreId = urlTicketId || storedTicketId;
+
+      if (restoreId && /^\d+$/.test(String(restoreId))) {
+        await showTicketView(Number(restoreId));
+      } else {
+        showJoinView();
+      }
+
+      window.addEventListener("beforeunload", stopPolling);
+    })();
+  </script>
+</body>
+</html>

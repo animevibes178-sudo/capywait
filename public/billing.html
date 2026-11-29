@@ -1,0 +1,388 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Billing & Plans | Capywait</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app-shell">
+    <div id="sidebar-mount"></div>
+    <div class="app-main">
+      <div id="header-mount"></div>
+
+      <main class="app-content">
+        <!-- Top Subscription Status Banner -->
+        <section class="status-banner" id="billing-banner">
+          <div class="status-banner-left">
+            <h2 id="billing-plan-title">1-Day Free Trial</h2>
+            <div class="status-banner-meta">
+              <span id="billing-expiry-meta">Loading subscription status...</span>
+            </div>
+          </div>
+          <div class="status-banner-right">
+            <span class="sub-pill" id="billing-status-pill"><span class="badge-dot"></span> Active</span>
+            <a href="/dashboard.html" class="banner-toggle-btn" style="text-decoration:none;">← Back to Dashboard</a>
+          </div>
+        </section>
+
+        <!-- 3 Pricing Cards -->
+        <section class="pricing-grid" id="pricing-grid">
+          <article class="pricing-card" id="card-trial">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+              <h3 class="card-title">1-Day Free Trial</h3>
+              <span class="badge badge-neutral">Free Starter</span>
+            </div>
+            <div class="price-row">
+              <span class="price-amount">₱0</span>
+              <span class="price-period">/ 24 hours</span>
+            </div>
+            <p style="margin:0;font-size:12.5px;color:var(--text-muted);">Experience every Capywait Pro feature risk-free for 24 hours.</p>
+            <ul class="pricing-features">
+              <li>Full access for 24 hours</li>
+              <li>Unlimited queues & active services</li>
+              <li>Scannable QR codes & A4 PDF standees</li>
+              <li>Hybrid manual & default live timers</li>
+              <li>Walk-in tickets & CSV history</li>
+            </ul>
+            <button type="button" class="btn btn-secondary btn-block" id="btn-plan-trial" disabled>Included at Signup</button>
+          </article>
+
+          <article class="pricing-card popular" id="card-monthly">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+              <h3 class="card-title">Pro Monthly</h3>
+              <span class="badge badge-blue">Most Popular</span>
+            </div>
+            <div class="price-row">
+              <span class="price-amount">₱299</span>
+              <span class="price-period">/ month</span>
+            </div>
+            <p style="margin:0;font-size:12.5px;color:var(--text-muted);">Flexible month-to-month billing for clinics, counters, and offices.</p>
+            <ul class="pricing-features">
+              <li>Unlimited queues & active services</li>
+              <li>Scannable QR codes & A4 PDF standees</li>
+              <li>Hybrid manual/default live timers</li>
+              <li>Walk-in customer ticket entry</li>
+              <li>Real SMS Gateway (TextBee & Semaphore)</li>
+              <li>Full CSV history & priority support</li>
+            </ul>
+            <button type="button" class="btn btn-primary btn-block btn-lg" id="btn-choose-monthly">Choose Monthly →</button>
+          </article>
+
+          <article class="pricing-card" id="card-yearly">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+              <h3 class="card-title">Pro Yearly</h3>
+              <span class="badge badge-open">Save 2 Months</span>
+            </div>
+            <div class="price-row">
+              <span class="price-amount">₱2,990</span>
+              <span class="price-period">/ year</span>
+            </div>
+            <p style="margin:0;font-size:12.5px;color:var(--text-muted);">Save ₱598 (~17%) with 365 days of uninterrupted queue operations.</p>
+            <ul class="pricing-features">
+              <li>Everything in Pro Monthly</li>
+              <li>365 days uninterrupted queue access</li>
+              <li>Save 2 full months every year</li>
+              <li>Real SMS Gateway (TextBee & Semaphore)</li>
+              <li>Unlimited walk-ins & printable standees</li>
+              <li>Priority email & setup support</li>
+            </ul>
+            <button type="button" class="btn btn-primary btn-block btn-lg" id="btn-choose-yearly">Choose Yearly →</button>
+          </article>
+        </section>
+
+        <!-- Payment History / Receipts -->
+        <section class="card" style="margin-bottom:20px;">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">Payment History & Receipts</h3>
+              <p class="card-subtitle">All subscription payments recorded in Philippine Peso (PHP).</p>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Reference #</th>
+                  <th>Plan</th>
+                  <th>Method</th>
+                  <th>Amount</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody id="payments-tbody">
+                <tr><td colspan="6" style="text-align:center;padding:24px;color:var(--text-muted);">Loading receipts...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- Collapsible Presentation Demo Controls -->
+        <section class="card">
+          <details class="support-demo-details">
+            <summary>
+              <span>🧪 Presentation Demo Controls (Instant Trial / Paywall Switcher)</span>
+              <span class="badge badge-neutral">Click to expand</span>
+            </summary>
+            <p style="margin:12px 0 14px;font-size:12.5px;color:var(--text-muted);line-height:1.5;">
+              Use these instant sandbox toggles during live class or client demos to test the expired 1-day trial paywall without waiting 24 hours.
+            </p>
+            <div style="display:flex;flex-wrap:wrap;gap:10px;">
+              <button type="button" class="btn btn-secondary btn-sm" data-demo-mode="fresh_trial">Reset 1-Day Trial</button>
+              <button type="button" class="btn btn-danger-outline btn-sm" data-demo-mode="expired_trial">Simulate Trial Expired</button>
+              <button type="button" class="btn btn-success btn-sm" data-demo-mode="pro_monthly">Activate Pro Monthly</button>
+              <button type="button" class="btn btn-primary btn-sm" data-demo-mode="pro_yearly">Activate Pro Yearly</button>
+            </div>
+          </details>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Checkout Modal -->
+  <div class="modal-overlay" id="checkout-modal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" style="max-width:470px;">
+      <div class="modal-header">
+        <div>
+          <h3 id="checkout-title" style="margin:0;">Upgrade to Pro Monthly</h3>
+          <p id="checkout-subtitle" style="margin:4px 0 0;font-size:12.5px;color:var(--text-muted);font-weight:600;">₱299 · 30 days full access</p>
+        </div>
+        <button type="button" class="modal-close" id="checkout-close" aria-label="Close">×</button>
+      </div>
+
+      <div class="pay-tabs" id="pay-tabs" role="tablist">
+        <button type="button" class="pay-tab active" data-method="GCash">GCash</button>
+        <button type="button" class="pay-tab" data-method="Maya">Maya</button>
+        <button type="button" class="pay-tab" data-method="Card">Credit/Debit Card</button>
+      </div>
+
+      <form id="checkout-form" class="form-grid" style="gap:14px;" novalidate>
+        <div class="form-group">
+          <label class="form-label" for="checkout-account" id="checkout-account-label">GCash Mobile Number</label>
+          <input id="checkout-account" class="form-control" type="text" placeholder="e.g. 0917 123 4567" required>
+        </div>
+
+        <div id="checkout-card-extra" class="form-row-2" hidden>
+          <div class="form-group">
+            <label class="form-label" for="checkout-exp">Expiry (MM/YY)</label>
+            <input id="checkout-exp" class="form-control" type="text" placeholder="08/29" maxlength="5">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="checkout-cvc">CVC</label>
+            <input id="checkout-cvc" class="form-control" type="password" placeholder="123" maxlength="4">
+          </div>
+        </div>
+
+        <div class="sms-guide-box" style="font-size:12px;">
+          <strong>Sandbox Demo Checkout — PayMongo Ready:</strong> Instant sandbox confirmation with generated <code>CAPY-XXXX</code> receipt. No real card or wallet is charged.
+        </div>
+
+        <p class="message" id="checkout-msg"></p>
+
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" id="checkout-cancel">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="checkout-submit">Confirm & Pay ₱299</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+  <script>
+    (async () => {
+      const user = await window.CapyApp.initAuthLayout({
+        activePage: "billing",
+        titleKey: "billing_title",
+        fallbackTitle: "Billing & Plans"
+      });
+      if (!user) return;
+
+      const banner = document.getElementById("billing-banner");
+      const planTitle = document.getElementById("billing-plan-title");
+      const expiryMeta = document.getElementById("billing-expiry-meta");
+      const statusPill = document.getElementById("billing-status-pill");
+      const paymentsTbody = document.getElementById("payments-tbody");
+
+      const cardTrial = document.getElementById("card-trial");
+      const cardMonthly = document.getElementById("card-monthly");
+      const cardYearly = document.getElementById("card-yearly");
+      const btnChooseMonthly = document.getElementById("btn-choose-monthly");
+      const btnChooseYearly = document.getElementById("btn-choose-yearly");
+
+      const checkoutModal = document.getElementById("checkout-modal");
+      const checkoutTitle = document.getElementById("checkout-title");
+      const checkoutSubtitle = document.getElementById("checkout-subtitle");
+      const checkoutAccountLabel = document.getElementById("checkout-account-label");
+      const checkoutAccount = document.getElementById("checkout-account");
+      const checkoutCardExtra = document.getElementById("checkout-card-extra");
+      const checkoutSubmit = document.getElementById("checkout-submit");
+      const checkoutMsg = document.getElementById("checkout-msg");
+
+      let selectedPlan = "monthly";
+      let selectedMethod = "GCash";
+      let latestSubscription = null;
+
+      function renderSubscription(sub) {
+        latestSubscription = sub;
+        if (!sub) return;
+
+        planTitle.textContent = sub.planLabel;
+        cardTrial.classList.toggle("current-plan", sub.plan === "trial" && sub.isActive);
+        cardMonthly.classList.toggle("current-plan", sub.plan === "monthly" && sub.isActive);
+        cardYearly.classList.toggle("current-plan", sub.plan === "yearly" && sub.isActive);
+
+        if (sub.isExpired) {
+          banner.classList.add("paused");
+          statusPill.className = "sub-pill expired";
+          statusPill.innerHTML = `<span class="badge-dot"></span> Expired`;
+          expiryMeta.textContent = `Ended on ${window.CapyApp.formatFullDateTime(sub.expiresAt)} · Upgrade below to resume running queues.`;
+        } else {
+          banner.classList.remove("paused");
+          statusPill.className = `sub-pill ${sub.plan === "trial" ? "" : "pro"}`;
+          statusPill.innerHTML = `<span class="badge-dot"></span> Active · ${window.CapyApp.formatRemainingTime(sub.remainingMs)}`;
+          expiryMeta.textContent = `Active until ${window.CapyApp.formatFullDateTime(sub.expiresAt)}`;
+        }
+
+        btnChooseMonthly.textContent = (sub.plan === "monthly" && sub.isActive) ? "Extend Monthly (+30d) →" : "Choose Monthly →";
+        btnChooseYearly.textContent = (sub.plan === "yearly" && sub.isActive) ? "Extend Yearly (+365d) →" : "Choose Yearly →";
+      }
+
+      function renderPayments(payments) {
+        if (!payments || !payments.length) {
+          paymentsTbody.innerHTML = `<tr><td colspan="6" style="text-align:center;padding:24px;color:var(--text-muted);">No payments yet. You are currently on your 1-day free trial.</td></tr>`;
+          return;
+        }
+        paymentsTbody.innerHTML = payments.map((p) => `
+          <tr>
+            <td>${window.CapyApp.escapeHtml(window.CapyApp.formatFullDateTime(p.createdAt))}</td>
+            <td><code>${window.CapyApp.escapeHtml(p.referenceNo)}</code></td>
+            <td><strong>${p.plan === "yearly" ? "Pro Yearly" : "Pro Monthly"}</strong></td>
+            <td>${window.CapyApp.escapeHtml(p.paymentMethod)}</td>
+            <td><strong>₱${Number(p.amountPhp).toLocaleString("en-PH")}</strong></td>
+            <td><span class="badge badge-open"><span class="badge-dot"></span> Paid</span></td>
+          </tr>
+        `).join("");
+      }
+
+      async function loadBilling() {
+        const data = await window.CapyApp.api("/api/billing");
+        renderSubscription(data.subscription);
+        renderPayments(data.payments);
+      }
+
+      function syncPaymentTabUI() {
+        document.querySelectorAll("#pay-tabs .pay-tab").forEach((tab) => {
+          tab.classList.toggle("active", tab.dataset.method === selectedMethod);
+        });
+        if (selectedMethod === "Card") {
+          checkoutAccountLabel.textContent = "Card Number (Demo)";
+          checkoutAccount.placeholder = "4242 4242 4242 4242";
+          checkoutCardExtra.hidden = false;
+        } else {
+          checkoutAccountLabel.textContent = `${selectedMethod} Mobile Number`;
+          checkoutAccount.placeholder = "e.g. 0917 123 4567";
+          checkoutCardExtra.hidden = true;
+        }
+      }
+
+      function openCheckout(plan) {
+        selectedPlan = plan;
+        const isYearly = plan === "yearly";
+        checkoutTitle.textContent = isYearly ? "Upgrade to Pro Yearly" : "Upgrade to Pro Monthly";
+        checkoutSubtitle.textContent = isYearly ? "₱2,990 · 365 days full access (Save 2 Months)" : "₱299 · 30 days full access";
+        checkoutSubmit.textContent = isYearly ? "Confirm & Pay ₱2,990" : "Confirm & Pay ₱299";
+        checkoutMsg.textContent = "";
+        checkoutMsg.classList.remove("visible");
+        checkoutAccount.value = "";
+        syncPaymentTabUI();
+        checkoutModal.hidden = false;
+        checkoutAccount.focus();
+      }
+
+      function closeCheckout() {
+        checkoutModal.hidden = true;
+      }
+
+      btnChooseMonthly.addEventListener("click", () => openCheckout("monthly"));
+      btnChooseYearly.addEventListener("click", () => openCheckout("yearly"));
+      document.getElementById("checkout-close").addEventListener("click", closeCheckout);
+      document.getElementById("checkout-cancel").addEventListener("click", closeCheckout);
+      checkoutModal.addEventListener("click", (e) => { if (e.target === checkoutModal) closeCheckout(); });
+
+      document.getElementById("pay-tabs").addEventListener("click", (e) => {
+        const tab = e.target.closest(".pay-tab[data-method]");
+        if (!tab) return;
+        selectedMethod = tab.dataset.method;
+        syncPaymentTabUI();
+      });
+
+      document.getElementById("checkout-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        checkoutMsg.classList.remove("visible");
+
+        const acct = checkoutAccount.value.trim();
+        if (acct.length < 4) {
+          checkoutMsg.textContent = selectedMethod === "Card"
+            ? "Enter a demo card number."
+            : `Enter your ${selectedMethod} mobile number.`;
+          checkoutMsg.classList.add("visible");
+          return;
+        }
+
+        checkoutSubmit.disabled = true;
+        try {
+          const data = await window.CapyApp.api("/api/billing/subscribe", {
+            method: "POST",
+            body: { plan: selectedPlan, paymentMethod: selectedMethod, accountLabel: acct }
+          });
+          closeCheckout();
+          window.CapyApp.toast(
+            `Payment confirmed! Receipt ${data.payment.referenceNo} — ${data.subscription.planLabel} is now active.`,
+            "success"
+          );
+          await loadBilling();
+        } catch (err) {
+          checkoutMsg.textContent = err.message || "Checkout failed.";
+          checkoutMsg.classList.add("visible");
+        } finally {
+          checkoutSubmit.disabled = false;
+        }
+      });
+
+      // Presentation Demo Controls
+      document.querySelectorAll("button[data-demo-mode]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const mode = btn.dataset.demoMode;
+          btn.disabled = true;
+          try {
+            const data = await window.CapyApp.api("/api/billing/demo-state", {
+              method: "POST",
+              body: { mode }
+            });
+            renderSubscription(data.subscription);
+            const labels = {
+              fresh_trial: "Reset to fresh 1-Day Free Trial!",
+              expired_trial: "Trial set to Expired — try calling next on Dashboard to demo the paywall.",
+              pro_monthly: "Activated Pro Monthly!",
+              pro_yearly: "Activated Pro Yearly!"
+            };
+            window.CapyApp.toast(labels[mode] || "Demo subscription updated.", "info");
+          } catch (err) {
+            window.CapyApp.toast(err.message, "error");
+          } finally {
+            btn.disabled = false;
+          }
+        });
+      });
+
+      await loadBilling();
+    })();
+  </script>
+</body>
+</html>

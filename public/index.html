@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Capywait | Skip the line, not the moment.</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="page" id="home">
+    <header class="topbar">
+      <a class="wordmark" href="index.html" aria-label="Capywait home">
+        <svg class="gear-logo" viewBox="0 0 48 48" aria-hidden="true">
+          <path d="M20 3h8l1.4 5.2a17 17 0 0 1 3.3 1.4l4.7-2.6 5.7 5.7-2.6 4.7a17 17 0 0 1 1.4 3.3L47 22v8l-5.2 1.4a17 17 0 0 1-1.4 3.3l2.6 4.7-5.7 5.7-4.7-2.6a17 17 0 0 1-3.3 1.4L28 49h-8l-1.4-5.2a17 17 0 0 1-3.3-1.4l-4.7 2.6-5.7-5.7 2.6-4.7a17 17 0 0 1-1.4-3.3L1 30v-8l5.2-1.4a17 17 0 0 1 1.4-3.3L5 12.6l5.7-5.7 4.7 2.6a17 17 0 0 1 3.3-1.4L20 3Z" transform="translate(0 -2) scale(.98)" fill="currentColor"/>
+          <circle cx="24" cy="24" r="13" fill="#fff"/>
+          <path d="M24 16v8l5 3" fill="none" stroke="currentColor" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <span><span class="nav-capy">Capy</span><span class="blue">wait</span></span>
+      </a>
+
+      <nav class="nav-links" aria-label="Public navigation">
+        <a href="index.html" class="active">Home</a>
+        <a href="join.html?service=capywait-dental">Customer Demo</a>
+        <a href="support.html">Support</a>
+        <a href="about.html">About</a>
+      </nav>
+
+      <div class="topbar-actions">
+        <a class="btn btn-secondary btn-sm" href="signup.html">Create Account</a>
+      </div>
+    </header>
+
+    <main class="main-layout">
+      <section class="brand-panel" aria-label="About Capywait">
+        <div class="mascot-wrap">
+          <img class="mascot" src="mascot.png" alt="Capywait capybara mascot" onerror="this.style.visibility='hidden'" style="font-size:0;color:transparent">
+        </div>
+
+        <div class="brand-name">
+          <svg class="hero-gear" viewBox="0 0 48 48" aria-hidden="true">
+            <path d="M20 3h8l1.4 5.2a17 17 0 0 1 3.3 1.4l4.7-2.6 5.7 5.7-2.6 4.7a17 17 0 0 1 1.4 3.3L47 22v8l-5.2 1.4a17 17 0 0 1-1.4 3.3l2.6 4.7-5.7 5.7-4.7-2.6a17 17 0 0 1-3.3 1.4L28 49h-8l-1.4-5.2a17 17 0 0 1-3.3-1.4l-4.7 2.6-5.7-5.7 2.6-4.7a17 17 0 0 1-1.4-3.3L1 30v-8l5.2-1.4a17 17 0 0 1 1.4-3.3L5 12.6l5.7-5.7 4.7 2.6a17 17 0 0 1 3.3-1.4L20 3Z" transform="translate(0 -2) scale(.98)" fill="currentColor"/>
+            <circle cx="24" cy="24" r="13" fill="#fff"/>
+            <path d="M24 16v8l5 3" fill="none" stroke="currentColor" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <h1><span class="nav-capy">Capy</span><span class="blue">wait</span></h1>
+        </div>
+
+        <p class="tagline">Skip the line, not the moment.</p>
+        <p class="mode-prompt">New to Capywait? <a class="text-link" href="signup.html">Create an account</a></p>
+      </section>
+
+      <section class="login-card" id="login-card" aria-labelledby="card-title">
+        <h2 id="card-title">Welcome back</h2>
+
+        <form id="auth-form" novalidate>
+          <div class="field">
+            <label class="visually-hidden" for="email">Email address</label>
+            <div class="input-wrap">
+              <svg class="field-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="3" y="5" width="18" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/>
+                <path d="m4 7 8 6 8-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+              <input id="email" name="email" type="email" placeholder="Email address" autocomplete="email" aria-label="Email address">
+            </div>
+          </div>
+
+          <div class="field">
+            <label class="visually-hidden" for="password">Password</label>
+            <div class="input-wrap">
+              <svg class="field-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="4" y="10" width="16" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/>
+                <path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+              </svg>
+              <input id="password" name="password" type="password" placeholder="Password" autocomplete="current-password" aria-label="Password">
+              <button class="eye-button" id="toggle-password" type="button" aria-label="Show password">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M2.5 12s3.3-6 9.5-6 9.5 6 9.5 6-3.3 6-9.5 6-9.5-6-9.5-6Z" fill="none" stroke="currentColor" stroke-width="1.8"/>
+                  <circle cx="12" cy="12" r="2.7" fill="none" stroke="currentColor" stroke-width="1.8"/>
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="login-options">
+            <label class="remember-option"><input id="remember-me" type="checkbox"> <span>Remember me</span></label>
+            <a class="text-link forgot-link" href="forgot.html">Forgot password?</a>
+          </div>
+
+          <p class="message" id="message" role="status" aria-live="polite"></p>
+          <button class="submit-button" id="submit-button" type="submit"><span id="submit-text">Log In</span><span class="arrow" aria-hidden="true">→</span></button>
+        </form>
+
+        <div class="demo-divider"><span>Quick Demo</span></div>
+        <button class="demo-login-btn" id="demo-login-btn" type="button">
+          <span>Demo Login</span>
+          <span aria-hidden="true">→</span>
+        </button>
+        <p class="demo-hint">capywait@gmail.com · password123</p>
+      </section>
+    </main>
+
+    <div class="wave wave-back" aria-hidden="true"></div>
+    <div class="wave wave-front" aria-hidden="true"></div>
+  </div>
+  <script src="app.js"></script>
+  <script src="script.js"></script>
+</body>
+</html>
