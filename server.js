@@ -139,8 +139,14 @@ function sanitizeUser(row) {
   };
 }
 
+function isHttpsRequest(req) {
+  if (req.secure) return true;
+  const proto = String(req.headers["x-forwarded-proto"] || "").split(",")[0].trim().toLowerCase();
+  return proto === "https";
+}
+
 function setSbTokenCookie(req, res, token, remember = true) {
-  const isHttps = Boolean(req.secure || req.headers["x-forwarded-proto"] === "https");
+  const isHttps = isHttpsRequest(req);
   const maxAgeMs = (remember ? 30 : 7) * 24 * 60 * 60 * 1000;
   res.cookie(SB_TOKEN_COOKIE, token, {
     httpOnly: true,
@@ -166,7 +172,7 @@ async function resolveSession(req) {
     if (sbToken) {
       try {
         const ctx = await sbRepo.getProfileByToken(sbToken);
-        if (ctx && ctx.profile && ctx.profile.status !== "inactive") {
+        if (ctx && ctx.ok && ctx.profile && ctx.profile.status !== "inactive") {
           return {
             mode: "supabase",
             sb: ctx.sb,
@@ -706,17 +712,27 @@ app.post("/api/auth/supabase-session", async (req, res) => {
     return res.status(400).json({ error: "Supabase is not configured on this server." });
   }
   const token = String(req.body.accessToken || extractBearerOrCookieSbToken(req) || "").trim();
+  const remember = req.body.remember !== undefined ? Boolean(req.body.remember) : true;
   if (!token) {
     return res.status(400).json({ error: "Missing Supabase access token." });
   }
   const ctx = await sbRepo.getProfileByToken(token);
-  if (!ctx || !ctx.profile) {
-    return res.status(401).json({ error: "Invalid or expired Supabase session." });
+  if (!ctx || !ctx.ok) {
+    if (ctx && ctx.reason === "profile_error") {
+      return res.status(500).json({
+        error: ctx.error || "Could not read user profile from public.profiles.",
+        code: "PROFILE_FETCH_ERROR"
+      });
+    }
+    return res.status(401).json({
+      error: (ctx && ctx.error) || "Invalid or expired Supabase session.",
+      code: "INVALID_SUPABASE_SESSION"
+    });
   }
   if (ctx.profile.status === "inactive") {
     return res.status(403).json({ error: "Your account is currently inactive. Contact an administrator." });
   }
-  setSbTokenCookie(req, res, token, true);
+  setSbTokenCookie(req, res, token, remember);
   res.json({ user: sbRepo.mapProfile(ctx.profile, getSubscriptionInfo) });
 });
 
@@ -750,12 +766,15 @@ app.post("/api/auth/register", async (req, res) => {
     const token = data.session?.access_token;
     if (token) {
       const ctx = await sbRepo.getProfileByToken(token);
-      setSbTokenCookie(req, res, token, false);
-      return res.status(201).json({
-        user: ctx ? sbRepo.mapProfile(ctx.profile, getSubscriptionInfo) : null,
-        accessToken: token,
-        needsEmailConfirmation: false
-      });
+      if (ctx && ctx.ok && ctx.profile) {
+        setSbTokenCookie(req, res, token, false);
+        return res.status(201).json({
+          user: sbRepo.mapProfile(ctx.profile, getSubscriptionInfo),
+          accessToken: token,
+          needsEmailConfirmation: false
+        });
+      }
+      return res.status(500).json({ error: (ctx && ctx.error) || "Account created, but failed to load profile." });
     }
     return res.status(201).json({
       user: null,
@@ -813,8 +832,9 @@ app.post("/api/auth/login", async (req, res) => {
       return res.status(401).json({ error: error?.message || "Incorrect email or password." });
     }
     const ctx = await sbRepo.getProfileByToken(data.session.access_token);
-    if (!ctx || !ctx.profile) {
-      return res.status(403).json({ error: "User profile not found in public.profiles." });
+    if (!ctx || !ctx.ok || !ctx.profile) {
+      const status = ctx && ctx.reason === "profile_error" ? 500 : 401;
+      return res.status(status).json({ error: (ctx && ctx.error) || "User profile not found in public.profiles." });
     }
     if (ctx.profile.status === "inactive") {
       return res.status(403).json({ error: "Your account is inactive. Contact support." });
@@ -907,6 +927,10 @@ app.get("/api/auth/me", async (req, res) => {
   const session = await resolveSession(req);
   if (!session) {
     return res.status(401).json({ error: "Not authenticated." });
+  }
+  // Keep SSR HttpOnly cookie synchronized with auto-refreshed Supabase Bearer JWTs
+  if (session.mode === "supabase" && session.sbToken && req.cookies?.[SB_TOKEN_COOKIE] !== session.sbToken) {
+    setSbTokenCookie(req, res, session.sbToken, true);
   }
   res.json({ user: session.user, authMode: session.mode });
 });
@@ -1194,11 +1218,9 @@ app.get("/api/services", requireAuth, requireAdmin, async (req, res) => {
     return res.json({ services });
   }
 
-  const rows = db.prepare(`
-    SELECT * FROM services
-    WHERE user_id = ?
-    ORDER BY id ASC
-  `).all(req.user.id);
+  const rows = req.user.role === "admin"
+    ? db.prepare("SELECT * FROM services ORDER BY id ASC").all()
+    : db.prepare("SELECT * FROM services WHERE user_id = ? ORDER BY id ASC").all(req.user.id);
 
   const services = rows.map((row) => {
     const state = getServiceQueueState(row);
@@ -1275,7 +1297,9 @@ function getOwnedServiceOr404(req, res) {
     res.status(400).json({ error: "Invalid service ID." });
     return null;
   }
-  const row = db.prepare("SELECT * FROM services WHERE id = ? AND user_id = ?").get(id, req.user.id);
+  const row = req.user.role === "admin"
+    ? db.prepare("SELECT * FROM services WHERE id = ?").get(id)
+    : db.prepare("SELECT * FROM services WHERE id = ? AND user_id = ?").get(id, req.user.id);
   if (!row) {
     res.status(404).json({ error: "Service not found." });
     return null;

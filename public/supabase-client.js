@@ -46,7 +46,7 @@
     }
   }
 
-  async function syncBackendSession(accessToken) {
+  async function syncBackendSession(accessToken, remember = true) {
     if (!accessToken) return null;
     const res = await fetch("/api/auth/supabase-session", {
       method: "POST",
@@ -55,7 +55,7 @@
         "Content-Type": "application/json",
         Authorization: `Bearer ${accessToken}`
       },
-      body: JSON.stringify({ accessToken })
+      body: JSON.stringify({ accessToken, remember })
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -64,7 +64,7 @@
     return data.user;
   }
 
-  async function signIn(email, password) {
+  async function signIn(email, password, remember = true) {
     await init();
     if (!supabaseClient) return null;
 
@@ -74,18 +74,18 @@
     const token = data.session?.access_token;
     if (!token) throw new Error("Sign in succeeded, please confirm your email address.");
 
-    // Immediately fetch role & profile from public.profiles
+    // Fetch role & profile from public.profiles (maybeSingle avoids 406 on missing row)
     const { data: profile, error: profErr } = await supabaseClient
       .from("profiles")
       .select("*")
       .eq("id", data.user.id)
-      .single();
+      .maybeSingle();
 
     if (profErr) {
       console.warn("[CapySupabase] Profile fetch warning:", profErr.message);
     }
 
-    const syncedUser = await syncBackendSession(token);
+    const syncedUser = await syncBackendSession(token, remember);
     return { user: syncedUser || profile, session: data.session };
   }
 

@@ -1,9 +1,16 @@
 require("dotenv").config();
 const { createClient } = require("@supabase/supabase-js");
 
+function cleanEnvValue(raw) {
+  return String(raw || "")
+    .trim()
+    .replace(/^['"]+|['"]+$/g, "")
+    .trim();
+}
+
 function getSupabaseEnv() {
-  const url = String(process.env.SUPABASE_URL || "").trim();
-  const anonKey = String(process.env.SUPABASE_ANON_KEY || "").trim();
+  const url = cleanEnvValue(process.env.SUPABASE_URL).replace(/\/+$/, "");
+  const anonKey = cleanEnvValue(process.env.SUPABASE_ANON_KEY);
   return {
     url,
     anonKey,

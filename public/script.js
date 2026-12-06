@@ -54,7 +54,7 @@ async function performLogin(email, password, remember) {
     }
 
     if (window.CapySupabase && window.CapySupabase.isEnabled()) {
-      const result = await window.CapySupabase.signIn(email, password);
+      const result = await window.CapySupabase.signIn(email, password, remember);
       loggedInUser = result.user;
     } else {
       const data = await window.CapyApp.api("/api/auth/login", {
@@ -114,9 +114,9 @@ form.addEventListener("submit", (event) => {
 });
 
 demoLoginBtn?.addEventListener("click", () => {
-  emailInput.value = "capywait@gmail.com";
+  emailInput.value = "admin@capywait.com";
   passwordInput.value = "password123";
-  performLogin("capywait@gmail.com", "password123", true);
+  performLogin("admin@capywait.com", "password123", true);
 });
 
 demoClientBtn?.addEventListener("click", () => {

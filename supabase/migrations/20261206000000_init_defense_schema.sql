@@ -385,12 +385,17 @@ ALTER TABLE public.support_tickets    ENABLE ROW LEVEL SECURITY;
 
 -- ---- public.profiles ----
 DROP POLICY IF EXISTS "profiles_client_select_own"  ON public.profiles;
+DROP POLICY IF EXISTS "profiles_client_insert_own"  ON public.profiles;
 DROP POLICY IF EXISTS "profiles_client_update_own"  ON public.profiles;
 DROP POLICY IF EXISTS "profiles_admin_all"          ON public.profiles;
 
 CREATE POLICY "profiles_client_select_own"
   ON public.profiles FOR SELECT
   USING (auth.uid() = id);
+
+CREATE POLICY "profiles_client_insert_own"
+  ON public.profiles FOR INSERT
+  WITH CHECK (auth.uid() = id AND role = 'client');
 
 CREATE POLICY "profiles_client_update_own"
   ON public.profiles FOR UPDATE

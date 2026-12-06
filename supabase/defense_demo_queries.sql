@@ -8,14 +8,26 @@
 -- (First sign up at least one user in Capywait or Supabase Auth -> Users)
 -- ============================================================================
 
--- 1A. Promote your defense account to 'admin' role:
--- Replace 'capywait@gmail.com' with the account you registered in Supabase Auth.
+-- 1A. Backfill any auth.users missing from public.profiles & promote admin@capywait.com to 'admin':
+INSERT INTO public.profiles (id, full_name, email, role, status, member_since, subscription_plan, trial_ends_at)
+SELECT
+  u.id,
+  COALESCE(NULLIF(TRIM(u.raw_user_meta_data ->> 'full_name'), ''), split_part(u.email, '@', 1)),
+  LOWER(u.email),
+  CASE WHEN LOWER(u.email) IN ('admin@capywait.com', 'capywait@gmail.com') THEN 'admin' ELSE 'client' END,
+  'active',
+  to_char(NOW(), 'FMMonth YYYY'),
+  'trial',
+  NOW() + INTERVAL '24 hours'
+FROM auth.users u
+ON CONFLICT (id) DO NOTHING;
+
 UPDATE public.profiles
 SET role = 'admin',
     service_department = 'Information Technology / 3rd Year',
     subscription_plan = 'monthly',
     subscription_ends_at = NOW() + INTERVAL '30 days'
-WHERE email = 'capywait@gmail.com';
+WHERE email IN ('admin@capywait.com', 'capywait@gmail.com');
 
 -- 1B. Seed sample Services, Tickets, Payments, and Support Tickets for the admin user:
 DO $$

@@ -115,19 +115,105 @@ function mapTicket(row) {
 
 async function getProfileByToken(accessToken) {
   const sb = createUserClient(accessToken);
-  if (!sb) return null;
+  if (!sb) {
+    return {
+      ok: false,
+      reason: "not_configured",
+      error: "Supabase is not configured on this server."
+    };
+  }
 
+  // 1) Verify the JWT directly with Supabase Auth
   const { data: userData, error: authErr } = await sb.auth.getUser(accessToken);
-  if (authErr || !userData?.user) return null;
+  if (authErr || !userData?.user) {
+    const detail = authErr?.message || "Invalid or expired Supabase session.";
+    console.error("[Supabase Auth] getUser failed:", detail);
+    return {
+      ok: false,
+      reason: "invalid_session",
+      error: detail
+    };
+  }
 
-  const { data: profile, error: profErr } = await sb
+  const authUser = userData.user;
+
+  // 2) Fetch the matching profile row from public.profiles (maybeSingle avoids PGRST116 throw on 0 rows)
+  let { data: profile, error: profErr } = await sb
     .from("profiles")
     .select("*")
-    .eq("id", userData.user.id)
-    .single();
+    .eq("id", authUser.id)
+    .maybeSingle();
 
-  if (profErr || !profile) return null;
-  return { sb, authUser: userData.user, profile };
+  if (profErr) {
+    console.error(
+      `[Supabase Profile] Error fetching public.profiles for ${authUser.email} (${authUser.id}):`,
+      profErr.code,
+      profErr.message,
+      profErr.details || ""
+    );
+    return {
+      ok: false,
+      reason: "profile_error",
+      authUser,
+      error: `Failed to load profile from public.profiles (${profErr.code || "DB_ERROR"}): ${profErr.message}`
+    };
+  }
+
+  // 3) If auth.users exists but public.profiles row is missing (e.g., created in Auth before trigger ran),
+  //    attempt to insert the profile row, or gracefully fall back to verified authUser metadata so login succeeds.
+  if (!profile) {
+    console.warn(`[Supabase Profile] Missing public.profiles row for ${authUser.email} (${authUser.id}). Attempting auto-create...`);
+    const fallbackFullName = String(
+      authUser.user_metadata?.full_name ||
+      authUser.user_metadata?.name ||
+      (authUser.email ? authUser.email.split("@")[0] : "User")
+    ).trim();
+    const memberSince = new Date().toLocaleDateString("en-US", { month: "long", year: "numeric" });
+    const trialEndsAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+
+    const { data: inserted, error: insertErr } = await sb
+      .from("profiles")
+      .insert({
+        id: authUser.id,
+        full_name: fallbackFullName,
+        email: String(authUser.email || "").toLowerCase(),
+        role: "client",
+        status: "active",
+        member_since: memberSince,
+        subscription_plan: "trial",
+        trial_ends_at: trialEndsAt
+      })
+      .select("*")
+      .maybeSingle();
+
+    if (!insertErr && inserted) {
+      profile = inserted;
+    } else {
+      console.warn(
+        `[Supabase Profile] Could not auto-create public.profiles row for ${authUser.email}:`,
+        insertErr?.message || "Unknown RLS/insert error"
+      );
+      const inferredRole = authUser.user_metadata?.role === "admin" ? "admin" : "client";
+      profile = {
+        id: authUser.id,
+        full_name: fallbackFullName,
+        email: String(authUser.email || "").toLowerCase(),
+        role: inferredRole,
+        status: "active",
+        service_department: "",
+        member_since: memberSince,
+        notifications: true,
+        language: "English",
+        dark_mode: false,
+        subscription_plan: "trial",
+        trial_ends_at: trialEndsAt,
+        subscription_ends_at: null,
+        created_at: authUser.created_at || new Date().toISOString()
+      };
+    }
+  }
+
+  return { ok: true, sb, authUser, profile };
 }
 
 async function resolveCategoryId(sb, categoryName) {

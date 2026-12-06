@@ -159,9 +159,31 @@ function initSchema() {
   }
 
   // Normalize legacy roles into 'admin' / 'client' cleanly for role-based enforcement
-  db.prepare("UPDATE users SET role = 'admin' WHERE email = 'capywait@gmail.com' AND role NOT IN ('admin', 'client')").run();
+  db.prepare("UPDATE users SET role = 'admin' WHERE email IN ('capywait@gmail.com', 'admin@capywait.com') AND role NOT IN ('admin', 'client')").run();
   db.prepare("UPDATE users SET role = 'admin' WHERE LOWER(role) IN ('owner', 'admin', 'student') AND id = 1").run();
   db.prepare("UPDATE users SET role = 'client' WHERE role NOT IN ('admin', 'client')").run();
+
+  // Ensure existing local SQLite databases also have admin@capywait.com & client@capywait.com ready
+  const existingUsers = db.prepare("SELECT COUNT(*) AS count FROM users").get().count;
+  if (existingUsers > 0) {
+    const ensureDemoHash = bcrypt.hashSync("password123", 10);
+    const ensureTrialEnd = addHoursIso(24);
+    const ensureNow = nowIso();
+    db.prepare(`
+      INSERT OR IGNORE INTO users (
+        full_name, email, password_hash, role, status, service_department, member_since,
+        notifications, language, dark_mode, subscription_plan, trial_ends_at, subscription_ends_at, created_at
+      )
+      VALUES ('Capywait Admin', 'admin@capywait.com', ?, 'admin', 'active', 'Queue Administration', 'September 2025', 1, 'English', 0, 'trial', ?, NULL, ?)
+    `).run(ensureDemoHash, ensureTrialEnd, ensureNow);
+    db.prepare(`
+      INSERT OR IGNORE INTO users (
+        full_name, email, password_hash, role, status, service_department, member_since,
+        notifications, language, dark_mode, subscription_plan, trial_ends_at, subscription_ends_at, created_at
+      )
+      VALUES ('Juan Dela Cruz', 'client@capywait.com', ?, 'client', 'active', 'Customer', 'September 2025', 1, 'English', 0, 'trial', ?, NULL, ?)
+    `).run(ensureDemoHash, ensureTrialEnd, ensureNow);
+  }
 
   // Ensure existing users without a trial_ends_at start with an active 24-hour trial
   const defaultTrialEnd = addHoursIso(24);
@@ -305,7 +327,15 @@ function seedDemoData() {
 
     const userId = userResult.lastInsertRowid;
 
-    // Also seed a demo Client account so both Admin and Client role views can be tested immediately
+    // Also seed admin@capywait.com & client@capywait.com so Quick Demo buttons work identically locally and on Supabase
+    db.prepare(`
+      INSERT OR IGNORE INTO users (
+        full_name, email, password_hash, role, status, service_department, member_since,
+        notifications, language, dark_mode, subscription_plan, trial_ends_at, subscription_ends_at, created_at
+      )
+      VALUES (?, ?, ?, 'admin', 'active', 'Queue Administration', 'September 2025', 1, 'English', 0, 'trial', ?, NULL, ?)
+    `).run("Capywait Admin", "admin@capywait.com", passwordHash, trialEndsAt, createdNow);
+
     db.prepare(`
       INSERT OR IGNORE INTO users (
         full_name, email, password_hash, role, status, service_department, member_since,
