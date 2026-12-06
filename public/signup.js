@@ -15,8 +15,11 @@ function setMessage(text, success = false) {
 // Redirect if already signed in
 (async () => {
   try {
-    await window.CapyApp.api("/api/auth/me");
-    window.location.replace("/dashboard.html");
+    if (window.CapySupabase) await window.CapySupabase.init();
+    const data = await window.CapyApp.api("/api/auth/me");
+    if (data?.user) {
+      window.location.replace(data.user.role === "admin" ? "/dashboard.html" : "/client.html");
+    }
   } catch (_) {}
 })();
 
@@ -45,14 +48,28 @@ form.addEventListener("submit", async (event) => {
 
   submitBtn.disabled = true;
   try {
-    await window.CapyApp.api("/api/auth/register", {
+    if (window.CapySupabase) await window.CapySupabase.init();
+
+    if (window.CapySupabase && window.CapySupabase.isEnabled()) {
+      const result = await window.CapySupabase.signUp(fullName, email, password);
+      if (result.needsEmailConfirmation) {
+        setMessage("Account created! Please check your email inbox to confirm your account, then Log In.", true);
+        submitBtn.disabled = false;
+        return;
+      }
+      const target = result.user?.role === "admin" ? "/dashboard.html" : "/client.html";
+      setMessage("Account created! Opening Capywait...", true);
+      window.setTimeout(() => { window.location.href = target; }, 900);
+      return;
+    }
+
+    const data = await window.CapyApp.api("/api/auth/register", {
       method: "POST",
       body: { fullName, email, password }
     });
-    setMessage("Account created! Taking you to your dashboard...", true);
-    window.setTimeout(() => {
-      window.location.href = "/dashboard.html";
-    }, 900);
+    const target = data.user?.role === "admin" ? "/dashboard.html" : "/client.html";
+    setMessage("Account created! Taking you to your portal...", true);
+    window.setTimeout(() => { window.location.href = target; }, 900);
   } catch (err) {
     setMessage(err.message || "Could not create account.");
     submitBtn.disabled = false;

@@ -164,12 +164,21 @@
   }
 
   async function api(url, options = {}) {
+    const headers = {
+      "Content-Type": "application/json",
+      ...(options.headers || {})
+    };
+
+    if (window.CapySupabase && typeof window.CapySupabase.getAccessToken === "function") {
+      const token = await window.CapySupabase.getAccessToken();
+      if (token && !headers.Authorization) {
+        headers.Authorization = `Bearer ${token}`;
+      }
+    }
+
     const config = {
       credentials: "same-origin",
-      headers: {
-        "Content-Type": "application/json",
-        ...(options.headers || {})
-      },
+      headers,
       ...options
     };
     if (config.body && typeof config.body !== "string") {
@@ -386,7 +395,41 @@
     }
   ];
 
-  async function initAuthLayout({ activePage, titleKey, fallbackTitle = "Capywait", allowGuest = false } = {}) {
+  const CLIENT_SIDEBAR_ITEMS = [
+    {
+      id: "client-home",
+      href: "/client.html",
+      labelKey: "nav_home",
+      fallbackLabel: "My Queue",
+      icon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h5v-6h4v6h5V9.5"/></svg>`
+    },
+    {
+      id: "support",
+      href: "/support.html",
+      labelKey: "nav_support",
+      icon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 0 1 4.8.8c0 1.7-2.3 2.2-2.3 3.7"/><path d="M12 17.5h.01"/></svg>`
+    },
+    {
+      id: "profile",
+      href: "/profile.html",
+      labelKey: "nav_profile",
+      icon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 20a8 8 0 0 1 16 0"/></svg>`
+    },
+    {
+      id: "settings",
+      href: "/settings.html",
+      labelKey: "nav_settings",
+      icon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>`
+    },
+    {
+      id: "about",
+      href: "/about.html",
+      labelKey: "nav_about",
+      icon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg>`
+    }
+  ];
+
+  async function initAuthLayout({ activePage, titleKey, fallbackTitle = "Capywait", allowGuest = false, requireAdminPage = false } = {}) {
     let user = null;
     try {
       const data = await api("/api/auth/me");
@@ -399,8 +442,17 @@
       return null;
     }
 
+    if (requireAdminPage && user.role !== "admin") {
+      window.location.replace("/client.html");
+      return null;
+    }
+
     setTheme(user.darkMode);
     setLanguage(user.language || "English");
+
+    const isAdmin = user.role === "admin";
+    const navItems = isAdmin ? SIDEBAR_ITEMS : CLIENT_SIDEBAR_ITEMS;
+    const homeHref = isAdmin ? "/dashboard.html" : "/client.html";
 
     const sidebarMount = document.getElementById("sidebar-mount");
     const headerMount = document.getElementById("header-mount");
@@ -410,7 +462,7 @@
         <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
         <aside class="sidebar" id="app-sidebar" aria-label="Main sidebar">
           <div class="sidebar-brand">
-            <a class="wordmark" href="/dashboard.html">
+            <a class="wordmark" href="${homeHref}">
               ${brandSvg("gear-logo")}
               <span><span class="nav-capy">Capy</span><span class="blue">wait</span></span>
             </a>
@@ -419,10 +471,10 @@
             </button>
           </div>
           <nav class="sidebar-nav">
-            ${SIDEBAR_ITEMS.map((item) => `
+            ${navItems.map((item) => `
               <a class="sidebar-link ${item.id === activePage ? "active" : ""}" href="${item.href}" data-i18n="${item.labelKey}">
                 ${item.icon}
-                <span>${escapeHtml(t(item.labelKey))}</span>
+                <span>${escapeHtml(item.fallbackLabel || t(item.labelKey))}</span>
               </a>
             `).join("")}
           </nav>
@@ -433,6 +485,10 @@
 
     if (headerMount) {
       const heading = titleKey ? t(titleKey) : fallbackTitle;
+      const rolePill = isAdmin
+        ? `<span class="badge badge-blue" style="font-size:10.5px;padding:4px 9px;">Admin</span>`
+        : `<span class="badge badge-open" style="font-size:10.5px;padding:4px 9px;">Client</span>`;
+
       headerMount.innerHTML = `
         <header class="app-header">
           <div class="header-left">
@@ -440,8 +496,10 @@
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
             </button>
             <h1 class="header-title" id="header-page-title">${escapeHtml(heading)}</h1>
+            ${rolePill}
           </div>
           <div class="header-right">
+            ${isAdmin ? `
             <div class="notif-wrap">
               <button type="button" class="icon-btn" id="notif-bell" aria-label="${escapeHtml(t("notifications"))}">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
@@ -456,7 +514,7 @@
                   <div class="notif-empty">Loading...</div>
                 </div>
               </div>
-            </div>
+            </div>` : ""}
             <a href="/profile.html" class="user-chip" id="header-user-chip">
               <img src="/mascot.png" alt="Avatar">
               <span id="header-user-name">${escapeHtml(user.fullName)}</span>
@@ -492,9 +550,12 @@
     closeBtn?.addEventListener("click", closeSidebar);
     backdrop?.addEventListener("click", closeSidebar);
 
-    // Logout
+    // Logout (clears both Supabase session & backend HttpOnly cookies)
     document.getElementById("header-logout")?.addEventListener("click", async () => {
       try {
+        if (window.CapySupabase && typeof window.CapySupabase.signOut === "function") {
+          await window.CapySupabase.signOut();
+        }
         await api("/api/auth/logout", { method: "POST" });
       } finally {
         window.location.replace("/index.html");

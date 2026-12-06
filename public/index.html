@@ -94,17 +94,25 @@
         </form>
 
         <div class="demo-divider"><span>Quick Demo</span></div>
-        <button class="demo-login-btn" id="demo-login-btn" type="button">
-          <span>Demo Login</span>
-          <span aria-hidden="true">→</span>
-        </button>
-        <p class="demo-hint">capywait@gmail.com · password123</p>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+          <button class="demo-login-btn" id="demo-login-btn" type="button">
+            <span>Admin Demo</span>
+            <span aria-hidden="true">→</span>
+          </button>
+          <button class="demo-login-btn" id="demo-client-btn" type="button" style="background:var(--surface-subtle);color:var(--text);border-color:var(--border-strong);">
+            <span>Client Demo</span>
+            <span aria-hidden="true">→</span>
+          </button>
+        </div>
+        <p class="demo-hint">Admin: capywait@gmail.com · Client: client@capywait.com · password123</p>
       </section>
     </main>
 
     <div class="wave wave-back" aria-hidden="true"></div>
     <div class="wave wave-front" aria-hidden="true"></div>
   </div>
+  <script src="/vendor/supabase.js"></script>
+  <script src="supabase-client.js"></script>
   <script src="app.js"></script>
   <script src="script.js"></script>
 </body>

@@ -8,6 +8,8 @@ const cookieParser = require("cookie-parser");
 const cors = require("cors");
 const QRCode = require("qrcode");
 const { db, nowIso, addHoursIso } = require("./db");
+const { getSupabaseEnv, isSupabaseConfigured, createAnonClient, createUserClient } = require("./supabase-client");
+const sbRepo = require("./supabase-repo");
 const {
   sendSmsAlert,
   getSanitizedSmsSettings,
@@ -21,6 +23,7 @@ app.set("trust proxy", 1);
 
 const PORT = Number(process.env.PORT) || 3000;
 const SESSION_COOKIE = "capywait_session";
+const SB_TOKEN_COOKIE = "capywait_sb_token";
 
 // In-memory demo reset codes for the 3-step forgot-password flow
 const resetCodes = new Map();
@@ -124,15 +127,92 @@ function sanitizeUser(row) {
     id: row.id,
     fullName: row.full_name,
     email: row.email,
-    role: row.role,
-    serviceDepartment: row.service_department,
-    memberSince: row.member_since,
+    role: row.role === "admin" ? "admin" : "client",
+    status: row.status || "active",
+    serviceDepartment: row.service_department || "",
+    memberSince: row.member_since || "",
     notifications: Boolean(row.notifications),
     language: row.language || "English",
     darkMode: Boolean(row.dark_mode),
     subscription: getSubscriptionInfo(row),
     createdAt: row.created_at
   };
+}
+
+function setSbTokenCookie(req, res, token, remember = true) {
+  const isHttps = Boolean(req.secure || req.headers["x-forwarded-proto"] === "https");
+  const maxAgeMs = (remember ? 30 : 7) * 24 * 60 * 60 * 1000;
+  res.cookie(SB_TOKEN_COOKIE, token, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: isHttps,
+    path: "/",
+    maxAge: maxAgeMs
+  });
+}
+
+function extractBearerOrCookieSbToken(req) {
+  const authHeader = String(req.headers.authorization || "");
+  if (authHeader.toLowerCase().startsWith("bearer ")) {
+    const t = authHeader.slice(7).trim();
+    if (t) return t;
+  }
+  return (req.cookies && req.cookies[SB_TOKEN_COOKIE]) || null;
+}
+
+async function resolveSession(req) {
+  if (isSupabaseConfigured()) {
+    const sbToken = extractBearerOrCookieSbToken(req);
+    if (sbToken) {
+      try {
+        const ctx = await sbRepo.getProfileByToken(sbToken);
+        if (ctx && ctx.profile && ctx.profile.status !== "inactive") {
+          return {
+            mode: "supabase",
+            sb: ctx.sb,
+            sbToken,
+            userRow: ctx.profile,
+            user: sbRepo.mapProfile(ctx.profile, getSubscriptionInfo)
+          };
+        }
+      } catch (err) {
+        console.warn("[Auth] Supabase token verification failed:", err.message);
+      }
+    }
+  }
+
+  const row = getSessionUser(req);
+  if (!row || row.status === "inactive") return null;
+  return {
+    mode: "sqlite",
+    sb: null,
+    sbToken: null,
+    userRow: row,
+    user: sanitizeUser(row)
+  };
+}
+
+async function requireAuth(req, res, next) {
+  const session = await resolveSession(req);
+  if (!session) {
+    return res.status(401).json({ error: "Authentication required." });
+  }
+  req.authMode = session.mode;
+  req.sb = session.sb;
+  req.sbToken = session.sbToken;
+  req.userRow = session.userRow;
+  req.user = session.user;
+  next();
+}
+
+function requireAdmin(req, res, next) {
+  if (!req.user || req.user.role !== "admin") {
+    return res.status(403).json({
+      error: "Admin access required. Client accounts can only view and manage their own records.",
+      code: "ADMIN_REQUIRED"
+    });
+  }
+  next();
 }
 
 function requireActiveSubscription(req, res, next) {
@@ -185,16 +265,6 @@ function createSession(req, res, userId, remember = false) {
     path: "/",
     maxAge: maxAgeMs
   });
-}
-
-function requireAuth(req, res, next) {
-  const userRow = getSessionUser(req);
-  if (!userRow) {
-    return res.status(401).json({ error: "Authentication required." });
-  }
-  req.userRow = userRow;
-  req.user = sanitizeUser(userRow);
-  next();
 }
 
 function slugify(text) {
@@ -531,7 +601,22 @@ function detectLanIp() {
 // =========================================================================
 
 app.get("/health", (req, res) => {
-  res.status(200).json({ ok: true });
+  res.status(200).json({ ok: true, database: isSupabaseConfigured() ? "supabase-postgresql" : "sqlite-local" });
+});
+
+// Serve @supabase/supabase-js browser bundle locally (zero external CDN outage risk)
+app.get("/vendor/supabase.js", (req, res) => {
+  res.sendFile(path.join(__dirname, "node_modules", "@supabase", "supabase-js", "dist", "umd", "supabase.js"));
+});
+
+// Public Supabase client configuration (strictly anon key only — never exposes service_role)
+app.get("/api/config", (req, res) => {
+  const env = getSupabaseEnv();
+  res.json({
+    supabaseEnabled: env.enabled,
+    supabaseUrl: env.enabled ? env.url : null,
+    supabaseAnonKey: env.enabled ? env.anonKey : null
+  });
 });
 
 app.get("/api/network-info", (req, res) => {
@@ -583,37 +668,62 @@ app.get("/api/qr-data", async (req, res) => {
 });
 
 // =========================================================================
-// Server-side Auth Guard for Protected Admin Pages
+// Server-side Auth & Role Guards for Protected HTML Pages
 // =========================================================================
-const PROTECTED_PAGES = new Set([
+const ADMIN_ONLY_PAGES = new Set([
   "/dashboard.html",
   "/create-service.html",
   "/services.html",
   "/history.html",
-  "/billing.html",
+  "/billing.html"
+]);
+
+const AUTH_PAGES = new Set([
+  "/client.html",
   "/profile.html",
   "/settings.html"
 ]);
 
-app.use((req, res, next) => {
-  if (req.method === "GET" && PROTECTED_PAGES.has(req.path)) {
-    const user = getSessionUser(req);
-    if (!user) {
+app.use(async (req, res, next) => {
+  if (req.method === "GET" && (ADMIN_ONLY_PAGES.has(req.path) || AUTH_PAGES.has(req.path))) {
+    const session = await resolveSession(req);
+    if (!session) {
       return res.redirect("/index.html");
+    }
+    if (ADMIN_ONLY_PAGES.has(req.path) && session.user.role !== "admin") {
+      return res.redirect("/client.html");
     }
   }
   next();
 });
 
 // =========================================================================
-// Auth Endpoints
+// Auth Endpoints (Supabase Auth + Local SQLite Fallback)
 // =========================================================================
 
-app.post("/api/auth/register", (req, res) => {
+app.post("/api/auth/supabase-session", async (req, res) => {
+  if (!isSupabaseConfigured()) {
+    return res.status(400).json({ error: "Supabase is not configured on this server." });
+  }
+  const token = String(req.body.accessToken || extractBearerOrCookieSbToken(req) || "").trim();
+  if (!token) {
+    return res.status(400).json({ error: "Missing Supabase access token." });
+  }
+  const ctx = await sbRepo.getProfileByToken(token);
+  if (!ctx || !ctx.profile) {
+    return res.status(401).json({ error: "Invalid or expired Supabase session." });
+  }
+  if (ctx.profile.status === "inactive") {
+    return res.status(403).json({ error: "Your account is currently inactive. Contact an administrator." });
+  }
+  setSbTokenCookie(req, res, token, true);
+  res.json({ user: sbRepo.mapProfile(ctx.profile, getSubscriptionInfo) });
+});
+
+app.post("/api/auth/register", async (req, res) => {
   const fullName = String(req.body.fullName || req.body.name || "").trim();
   const email = String(req.body.email || "").trim().toLowerCase();
   const password = String(req.body.password || "");
-  const role = String(req.body.role || "Owner").trim() || "Owner";
   const serviceDepartment = String(req.body.serviceDepartment || "").trim();
 
   if (!fullName) {
@@ -626,6 +736,35 @@ app.post("/api/auth/register", (req, res) => {
     return res.status(400).json({ error: "Password must be at least 6 characters." });
   }
 
+  // Live Supabase Auth signup (triggers handle_new_user in PostgreSQL -> role='client')
+  if (isSupabaseConfigured()) {
+    const anon = createAnonClient();
+    const { data, error } = await anon.auth.signUp({
+      email,
+      password,
+      options: { data: { full_name: fullName } }
+    });
+    if (error) {
+      return res.status(400).json({ error: error.message || "Could not create account." });
+    }
+    const token = data.session?.access_token;
+    if (token) {
+      const ctx = await sbRepo.getProfileByToken(token);
+      setSbTokenCookie(req, res, token, false);
+      return res.status(201).json({
+        user: ctx ? sbRepo.mapProfile(ctx.profile, getSubscriptionInfo) : null,
+        accessToken: token,
+        needsEmailConfirmation: false
+      });
+    }
+    return res.status(201).json({
+      user: null,
+      needsEmailConfirmation: true,
+      message: "Account created! Please check your email to confirm your account before logging in."
+    });
+  }
+
+  // Local SQLite fallback (always defaults new signups to 'client')
   const existing = db.prepare("SELECT id FROM users WHERE email = ?").get(email);
   if (existing) {
     return res.status(409).json({ error: "That email already has an account. Click Log In." });
@@ -638,11 +777,11 @@ app.post("/api/auth/register", (req, res) => {
 
   const result = db.prepare(`
     INSERT INTO users (
-      full_name, email, password_hash, role, service_department, member_since,
+      full_name, email, password_hash, role, status, service_department, member_since,
       subscription_plan, trial_ends_at, subscription_ends_at, created_at
     )
-    VALUES (?, ?, ?, ?, ?, ?, 'trial', ?, NULL, ?)
-  `).run(fullName, email, passwordHash, role, serviceDepartment, memberSince, trialEndsAt, createdNow);
+    VALUES (?, ?, ?, 'client', 'active', ?, ?, 'trial', ?, NULL, ?)
+  `).run(fullName, email, passwordHash, serviceDepartment, memberSince, trialEndsAt, createdNow);
 
   db.prepare(`
     INSERT OR IGNORE INTO sms_settings (user_id, provider, api_key, sender_name, enabled, updated_at)
@@ -655,7 +794,7 @@ app.post("/api/auth/register", (req, res) => {
   res.status(201).json({ user: sanitizeUser(userRow) });
 });
 
-app.post("/api/auth/login", (req, res) => {
+app.post("/api/auth/login", async (req, res) => {
   const email = String(req.body.email || "").trim().toLowerCase();
   const password = String(req.body.password || "");
   const remember = Boolean(req.body.remember);
@@ -667,9 +806,32 @@ app.post("/api/auth/login", (req, res) => {
     return res.status(400).json({ error: "Password must be at least 6 characters." });
   }
 
+  if (isSupabaseConfigured()) {
+    const anon = createAnonClient();
+    const { data, error } = await anon.auth.signInWithPassword({ email, password });
+    if (error || !data.session?.access_token) {
+      return res.status(401).json({ error: error?.message || "Incorrect email or password." });
+    }
+    const ctx = await sbRepo.getProfileByToken(data.session.access_token);
+    if (!ctx || !ctx.profile) {
+      return res.status(403).json({ error: "User profile not found in public.profiles." });
+    }
+    if (ctx.profile.status === "inactive") {
+      return res.status(403).json({ error: "Your account is inactive. Contact support." });
+    }
+    setSbTokenCookie(req, res, data.session.access_token, remember);
+    return res.json({
+      user: sbRepo.mapProfile(ctx.profile, getSubscriptionInfo),
+      accessToken: data.session.access_token
+    });
+  }
+
   const userRow = db.prepare("SELECT * FROM users WHERE email = ?").get(email);
   if (!userRow || !bcrypt.compareSync(password, userRow.password_hash)) {
     return res.status(401).json({ error: "Incorrect email or password." });
+  }
+  if (userRow.status === "inactive") {
+    return res.status(403).json({ error: "Your account is inactive. Contact an administrator." });
   }
 
   createSession(req, res, userRow.id, remember);
@@ -682,12 +844,9 @@ app.post("/api/auth/logout", (req, res) => {
     db.prepare("DELETE FROM sessions WHERE token = ?").run(token);
   }
   const isHttps = Boolean(req.secure || req.headers["x-forwarded-proto"] === "https");
-  res.clearCookie(SESSION_COOKIE, {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: isHttps,
-    path: "/"
-  });
+  const cookieOpts = { httpOnly: true, sameSite: "lax", secure: isHttps, path: "/" };
+  res.clearCookie(SESSION_COOKIE, cookieOpts);
+  res.clearCookie(SB_TOKEN_COOKIE, cookieOpts);
   res.json({ ok: true });
 });
 
@@ -744,12 +903,12 @@ app.post("/api/auth/forgot-password", (req, res) => {
   res.json({ ok: true, message: "Password updated successfully." });
 });
 
-app.get("/api/auth/me", (req, res) => {
-  const userRow = getSessionUser(req);
-  if (!userRow) {
+app.get("/api/auth/me", async (req, res) => {
+  const session = await resolveSession(req);
+  if (!session) {
     return res.status(401).json({ error: "Not authenticated." });
   }
-  res.json({ user: sanitizeUser(userRow) });
+  res.json({ user: session.user, authMode: session.mode });
 });
 
 // =========================================================================
@@ -760,7 +919,7 @@ app.get("/api/profile", requireAuth, (req, res) => {
   res.json({ profile: req.user });
 });
 
-app.patch("/api/profile", requireAuth, (req, res) => {
+app.patch("/api/profile", requireAuth, async (req, res) => {
   const fullName = req.body.fullName !== undefined ? String(req.body.fullName).trim() : req.user.fullName;
   const email = req.body.email !== undefined ? String(req.body.email).trim().toLowerCase() : req.user.email;
   const serviceDepartment = req.body.serviceDepartment !== undefined
@@ -768,13 +927,31 @@ app.patch("/api/profile", requireAuth, (req, res) => {
     : req.body.service !== undefined
       ? String(req.body.service).trim()
       : req.user.serviceDepartment;
-  const role = req.body.role !== undefined ? String(req.body.role).trim() : req.user.role;
 
   if (!fullName) {
     return res.status(400).json({ error: "Full name cannot be empty." });
   }
   if (!validateEmail(email)) {
     return res.status(400).json({ error: "Enter a valid email address." });
+  }
+
+  // Live Supabase PostgreSQL update under RLS (never allows self-role escalation)
+  if (req.sb) {
+    const { data, error } = await req.sb
+      .from("profiles")
+      .update({
+        full_name: fullName,
+        service_department: serviceDepartment
+      })
+      .eq("id", req.user.id)
+      .select("*")
+      .single();
+
+    if (error) {
+      return res.status(400).json({ error: error.message || "Could not update profile." });
+    }
+    const mapped = sbRepo.mapProfile(data, getSubscriptionInfo);
+    return res.json({ profile: mapped, user: mapped });
   }
 
   const conflict = db.prepare("SELECT id FROM users WHERE email = ? AND id != ?").get(email, req.user.id);
@@ -784,26 +961,35 @@ app.patch("/api/profile", requireAuth, (req, res) => {
 
   db.prepare(`
     UPDATE users
-    SET full_name = ?, email = ?, service_department = ?, role = ?
+    SET full_name = ?, email = ?, service_department = ?
     WHERE id = ?
-  `).run(fullName, email, serviceDepartment, role || "Owner", req.user.id);
+  `).run(fullName, email, serviceDepartment, req.user.id);
 
   const updated = db.prepare("SELECT * FROM users WHERE id = ?").get(req.user.id);
   res.json({ profile: sanitizeUser(updated), user: sanitizeUser(updated) });
 });
 
-app.post("/api/profile/password", requireAuth, (req, res) => {
+app.post("/api/profile/password", requireAuth, async (req, res) => {
   const currentPassword = String(req.body.currentPassword || "");
   const newPassword = String(req.body.newPassword || "");
+
+  if (newPassword.length < 6) {
+    return res.status(400).json({ error: "New password must be at least 6 characters." });
+  }
+
+  if (req.sb) {
+    const { error } = await req.sb.auth.updateUser({ password: newPassword });
+    if (error) {
+      return res.status(400).json({ error: error.message || "Could not change password." });
+    }
+    return res.json({ ok: true, message: "Password changed successfully." });
+  }
 
   if (!currentPassword) {
     return res.status(400).json({ error: "Enter your current password." });
   }
   if (!bcrypt.compareSync(currentPassword, req.userRow.password_hash)) {
     return res.status(400).json({ error: "Current password is incorrect." });
-  }
-  if (newPassword.length < 6) {
-    return res.status(400).json({ error: "New password must be at least 6 characters." });
   }
 
   const hash = bcrypt.hashSync(newPassword, 10);
@@ -822,10 +1008,10 @@ app.get("/api/settings", requireAuth, (req, res) => {
   });
 });
 
-app.patch("/api/settings", requireAuth, (req, res) => {
+app.patch("/api/settings", requireAuth, async (req, res) => {
   const notifications = req.body.notifications !== undefined
-    ? (req.body.notifications ? 1 : 0)
-    : (req.user.notifications ? 1 : 0);
+    ? Boolean(req.body.notifications)
+    : Boolean(req.user.notifications);
 
   const allowedLangs = new Set(["English", "Filipino", "Cebuano"]);
   const language = req.body.language !== undefined
@@ -833,14 +1019,40 @@ app.patch("/api/settings", requireAuth, (req, res) => {
     : req.user.language;
 
   const darkMode = req.body.darkMode !== undefined
-    ? (req.body.darkMode ? 1 : 0)
-    : (req.user.darkMode ? 1 : 0);
+    ? Boolean(req.body.darkMode)
+    : Boolean(req.user.darkMode);
+
+  if (req.sb) {
+    const { data, error } = await req.sb
+      .from("profiles")
+      .update({
+        notifications,
+        language,
+        dark_mode: darkMode
+      })
+      .eq("id", req.user.id)
+      .select("*")
+      .single();
+
+    if (error) {
+      return res.status(400).json({ error: error.message || "Could not update settings." });
+    }
+    const mapped = sbRepo.mapProfile(data, getSubscriptionInfo);
+    return res.json({
+      settings: {
+        notifications: mapped.notifications,
+        language: mapped.language,
+        darkMode: mapped.darkMode
+      },
+      user: mapped
+    });
+  }
 
   db.prepare(`
     UPDATE users
     SET notifications = ?, language = ?, dark_mode = ?
     WHERE id = ?
-  `).run(notifications, language, darkMode, req.user.id);
+  `).run(notifications ? 1 : 0, language, darkMode ? 1 : 0, req.user.id);
 
   const updated = db.prepare("SELECT * FROM users WHERE id = ?").get(req.user.id);
   res.json({
@@ -958,7 +1170,30 @@ app.get("/api/notifications", requireAuth, (req, res) => {
 // Services & Live Queue Control (Authenticated)
 // =========================================================================
 
-app.get("/api/services", requireAuth, (req, res) => {
+app.get("/api/services", requireAuth, requireAdmin, async (req, res) => {
+  if (req.sb) {
+    const { data, error } = await req.sb
+      .from("services")
+      .select("*, service_categories(name)")
+      .order("created_at", { ascending: true });
+    if (error) return res.status(400).json({ error: error.message });
+
+    const services = [];
+    for (const row of data || []) {
+      const state = await sbRepo.buildServiceQueueState(req.sb, row);
+      services.push({
+        ...state.service,
+        nowServing: state.nowServing,
+        nowServingNumber: state.nowServing ? state.nowServing.ticketNumber : null,
+        waitingCount: state.waitingCount,
+        servedToday: state.servedToday,
+        avgActualMinutesToday: state.avgActualMinutesToday,
+        estWaitMinutes: state.estWaitMinutes
+      });
+    }
+    return res.json({ services });
+  }
+
   const rows = db.prepare(`
     SELECT * FROM services
     WHERE user_id = ?
@@ -981,7 +1216,7 @@ app.get("/api/services", requireAuth, (req, res) => {
   res.json({ services });
 });
 
-app.post("/api/services", requireAuth, requireActiveSubscription, (req, res) => {
+app.post("/api/services", requireAuth, requireAdmin, requireActiveSubscription, async (req, res) => {
   const name = String(req.body.name || "").trim();
   const category = String(req.body.category || "").trim();
   const description = String(req.body.description || "").trim();
@@ -989,26 +1224,38 @@ app.post("/api/services", requireAuth, requireActiveSubscription, (req, res) => 
   const closeTime = String(req.body.closeTime || "17:00").trim();
   const estServiceMinutes = Number(req.body.estServiceMinutes);
 
-  if (!name) {
-    return res.status(400).json({ error: "Service name is required." });
-  }
-  if (!category) {
-    return res.status(400).json({ error: "Please select a category." });
-  }
-  if (!description) {
-    return res.status(400).json({ error: "Description is required." });
-  }
-  if (description.length > 200) {
-    return res.status(400).json({ error: "Description must be 200 characters or fewer." });
-  }
+  if (!name) return res.status(400).json({ error: "Service name is required." });
+  if (!category) return res.status(400).json({ error: "Please select a category." });
+  if (!description) return res.status(400).json({ error: "Description is required." });
+  if (description.length > 200) return res.status(400).json({ error: "Description must be 200 characters or fewer." });
   if (!/^\d{2}:\d{2}$/.test(openTime) || !/^\d{2}:\d{2}$/.test(closeTime)) {
     return res.status(400).json({ error: "Invalid operating hours format." });
   }
-  if (closeTime <= openTime) {
-    return res.status(400).json({ error: "Close time must be later than open time." });
-  }
+  if (closeTime <= openTime) return res.status(400).json({ error: "Close time must be later than open time." });
   if (!Number.isFinite(estServiceMinutes) || estServiceMinutes < 1 || estServiceMinutes > 240) {
     return res.status(400).json({ error: "Estimated service time must be between 1 and 240 minutes." });
+  }
+
+  if (req.sb) {
+    const categoryId = await sbRepo.resolveCategoryId(req.sb, category);
+    const slug = await sbRepo.generateUniqueSlug(req.sb, name);
+    const { data, error } = await req.sb
+      .from("services")
+      .insert({
+        user_id: req.user.id,
+        category_id: categoryId,
+        name,
+        slug,
+        description,
+        open_time: openTime,
+        close_time: closeTime,
+        est_service_minutes: Math.round(estServiceMinutes),
+        status: "open"
+      })
+      .select("*, service_categories(name)")
+      .single();
+    if (error) return res.status(400).json({ error: error.message || "Could not create service." });
+    return res.status(201).json({ service: sbRepo.mapService(data) });
   }
 
   const slug = slugify(name);
@@ -1036,14 +1283,51 @@ function getOwnedServiceOr404(req, res) {
   return row;
 }
 
-app.get("/api/services/:id", requireAuth, async (req, res) => {
+app.get("/api/services/:id", requireAuth, requireAdmin, async (req, res) => {
+  if (req.sb) {
+    const { data, error } = await req.sb
+      .from("services")
+      .select("*, service_categories(name)")
+      .eq("id", req.params.id)
+      .single();
+    if (error || !data) return res.status(404).json({ error: "Service not found." });
+    return res.json(await sbRepo.buildServiceQueueState(req.sb, data));
+  }
+
   const serviceRow = getOwnedServiceOr404(req, res);
   if (!serviceRow) return;
   await evaluateQueueAlerts(serviceRow);
   res.json(getServiceQueueState(serviceRow));
 });
 
-app.patch("/api/services/:id", requireAuth, (req, res) => {
+app.patch("/api/services/:id", requireAuth, requireAdmin, async (req, res) => {
+  if (req.sb) {
+    const { data: existing, error: fetchErr } = await req.sb
+      .from("services")
+      .select("*, service_categories(name)")
+      .eq("id", req.params.id)
+      .single();
+    if (fetchErr || !existing) return res.status(404).json({ error: "Service not found." });
+
+    const patch = {};
+    if (req.body.name !== undefined) patch.name = String(req.body.name).trim();
+    if (req.body.category !== undefined) patch.category_id = await sbRepo.resolveCategoryId(req.sb, req.body.category);
+    if (req.body.description !== undefined) patch.description = String(req.body.description).trim();
+    if (req.body.openTime !== undefined) patch.open_time = String(req.body.openTime).trim();
+    if (req.body.closeTime !== undefined) patch.close_time = String(req.body.closeTime).trim();
+    if (req.body.estServiceMinutes !== undefined) patch.est_service_minutes = Math.round(Number(req.body.estServiceMinutes));
+    if (req.body.status !== undefined) patch.status = String(req.body.status).trim();
+
+    const { data: updated, error } = await req.sb
+      .from("services")
+      .update(patch)
+      .eq("id", req.params.id)
+      .select("*, service_categories(name)")
+      .single();
+    if (error) return res.status(400).json({ error: error.message });
+    return res.json(await sbRepo.buildServiceQueueState(req.sb, updated));
+  }
+
   const serviceRow = getOwnedServiceOr404(req, res);
   if (!serviceRow) return;
 
@@ -1082,14 +1366,20 @@ app.patch("/api/services/:id", requireAuth, (req, res) => {
   res.json(getServiceQueueState(updated));
 });
 
-app.delete("/api/services/:id", requireAuth, (req, res) => {
+app.delete("/api/services/:id", requireAuth, requireAdmin, async (req, res) => {
+  if (req.sb) {
+    const { error } = await req.sb.from("services").delete().eq("id", req.params.id);
+    if (error) return res.status(400).json({ error: error.message });
+    return res.json({ ok: true });
+  }
+
   const serviceRow = getOwnedServiceOr404(req, res);
   if (!serviceRow) return;
   db.prepare("DELETE FROM services WHERE id = ?").run(serviceRow.id);
   res.json({ ok: true });
 });
 
-app.post("/api/services/:id/call-next", requireAuth, requireActiveSubscription, async (req, res) => {
+app.post("/api/services/:id/call-next", requireAuth, requireAdmin, requireActiveSubscription, async (req, res) => {
   const serviceRow = getOwnedServiceOr404(req, res);
   if (!serviceRow) return;
 
@@ -1187,7 +1477,7 @@ app.post("/api/services/:id/call-next", requireAuth, requireActiveSubscription, 
   });
 });
 
-app.patch("/api/services/:id/current-time", requireAuth, async (req, res) => {
+app.patch("/api/services/:id/current-time", requireAuth, requireAdmin, async (req, res) => {
   const serviceRow = getOwnedServiceOr404(req, res);
   if (!serviceRow) return;
 
@@ -1268,7 +1558,7 @@ app.patch("/api/services/:id/current-time", requireAuth, async (req, res) => {
   });
 });
 
-app.post("/api/services/:id/walkin", requireAuth, requireActiveSubscription, async (req, res) => {
+app.post("/api/services/:id/walkin", requireAuth, requireAdmin, requireActiveSubscription, async (req, res) => {
   const serviceRow = getOwnedServiceOr404(req, res);
   if (!serviceRow) return;
 
@@ -1322,7 +1612,7 @@ app.post("/api/services/:id/walkin", requireAuth, requireActiveSubscription, asy
   });
 });
 
-app.post("/api/services/:id/mark-done", requireAuth, async (req, res) => {
+app.post("/api/services/:id/mark-done", requireAuth, requireAdmin, async (req, res) => {
   const serviceRow = getOwnedServiceOr404(req, res);
   if (!serviceRow) return;
 
@@ -1352,7 +1642,7 @@ app.post("/api/services/:id/mark-done", requireAuth, async (req, res) => {
   });
 });
 
-app.post("/api/services/:id/skip", requireAuth, async (req, res) => {
+app.post("/api/services/:id/skip", requireAuth, requireAdmin, async (req, res) => {
   const serviceRow = getOwnedServiceOr404(req, res);
   if (!serviceRow) return;
 
@@ -1380,7 +1670,7 @@ app.post("/api/services/:id/skip", requireAuth, async (req, res) => {
   });
 });
 
-app.post("/api/services/:id/notify-next", requireAuth, async (req, res) => {
+app.post("/api/services/:id/notify-next", requireAuth, requireAdmin, async (req, res) => {
   const serviceRow = getOwnedServiceOr404(req, res);
   if (!serviceRow) return;
 
@@ -1427,7 +1717,7 @@ app.post("/api/services/:id/notify-next", requireAuth, async (req, res) => {
 // History (Authenticated)
 // =========================================================================
 
-app.get("/api/history", requireAuth, (req, res) => {
+app.get("/api/history", requireAuth, requireAdmin, (req, res) => {
   const serviceId = req.query.serviceId ? Number(req.query.serviceId) : null;
   const status = String(req.query.status || "").trim();
   const search = String(req.query.search || "").trim().toLowerCase();
@@ -1665,10 +1955,10 @@ const ALLOWED_SUPPORT_CATEGORIES = new Set([
   "General Inquiry"
 ]);
 
-app.post("/api/support", (req, res) => {
-  const sessionUser = getSessionUser(req);
-  const name = String(req.body.name || (sessionUser ? sessionUser.full_name : "")).trim();
-  const email = String(req.body.email || (sessionUser ? sessionUser.email : "")).trim().toLowerCase();
+app.post("/api/support", async (req, res) => {
+  const session = await resolveSession(req);
+  const name = String(req.body.name || (session ? session.user.fullName : "")).trim();
+  const email = String(req.body.email || (session ? session.user.email : "")).trim().toLowerCase();
   const category = String(req.body.category || "General Inquiry").trim();
   const subject = String(req.body.subject || "").trim();
   const message = String(req.body.message || "").trim();
@@ -1689,6 +1979,44 @@ app.post("/api/support", (req, res) => {
     return res.status(400).json({ error: "Message must be between 5 and 1000 characters." });
   }
 
+  // Live Supabase PostgreSQL insert (respecting RLS for authenticated or guest submissions)
+  if (isSupabaseConfigured()) {
+    const sb = (session && session.sb) ? session.sb : createAnonClient();
+    const ticketCode = sbRepo.generateSupportCode();
+    const { data, error } = await sb
+      .from("support_tickets")
+      .insert({
+        ticket_code: ticketCode,
+        user_id: session ? session.user.id : null,
+        name,
+        email,
+        category,
+        subject,
+        message,
+        status: "open"
+      })
+      .select("*")
+      .single();
+
+    if (error) {
+      return res.status(400).json({ error: error.message || "Could not submit support request." });
+    }
+    return res.status(201).json({
+      ticket: {
+        id: data.id,
+        ticketCode: data.ticket_code,
+        userId: data.user_id,
+        name: data.name,
+        email: data.email,
+        category: data.category,
+        subject: data.subject,
+        message: data.message,
+        status: data.status,
+        createdAt: data.created_at
+      }
+    });
+  }
+
   const createdAt = nowIso();
 
   const created = db.transaction(() => {
@@ -1697,7 +2025,7 @@ app.post("/api/support", (req, res) => {
     const result = db.prepare(`
       INSERT INTO support_tickets (ticket_code, user_id, name, email, category, subject, message, status, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?)
-    `).run(ticketCode, sessionUser ? sessionUser.id : null, name, email, category, subject, message, createdAt);
+    `).run(ticketCode, session ? session.user.id : null, name, email, category, subject, message, createdAt);
 
     return db.prepare("SELECT * FROM support_tickets WHERE id = ?").get(result.lastInsertRowid);
   })();
@@ -1718,7 +2046,31 @@ app.post("/api/support", (req, res) => {
   });
 });
 
-app.get("/api/support/mine", requireAuth, (req, res) => {
+app.get("/api/support/mine", requireAuth, async (req, res) => {
+  if (req.sb) {
+    const { data, error } = await req.sb
+      .from("support_tickets")
+      .select("*")
+      .eq("user_id", req.user.id)
+      .order("created_at", { ascending: false })
+      .limit(50);
+
+    if (error) return res.status(400).json({ error: error.message });
+    return res.json({
+      tickets: (data || []).map((row) => ({
+        id: row.id,
+        ticketCode: row.ticket_code,
+        name: row.name,
+        email: row.email,
+        category: row.category,
+        subject: row.subject,
+        message: row.message,
+        status: row.status,
+        createdAt: row.created_at
+      }))
+    });
+  }
+
   const rows = db.prepare(`
     SELECT * FROM support_tickets
     WHERE user_id = ? OR LOWER(email) = ?
@@ -1739,6 +2091,308 @@ app.get("/api/support/mine", requireAuth, (req, res) => {
       createdAt: row.created_at
     }))
   });
+});
+
+// Admin-Only Support Management Endpoints
+app.get("/api/support/all", requireAuth, requireAdmin, async (req, res) => {
+  if (req.sb) {
+    const { data, error } = await req.sb
+      .from("support_tickets")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .limit(100);
+    if (error) return res.status(400).json({ error: error.message });
+    return res.json({
+      tickets: (data || []).map((row) => ({
+        id: row.id,
+        ticketCode: row.ticket_code,
+        userId: row.user_id,
+        name: row.name,
+        email: row.email,
+        category: row.category,
+        subject: row.subject,
+        message: row.message,
+        status: row.status,
+        createdAt: row.created_at
+      }))
+    });
+  }
+
+  const rows = db.prepare("SELECT * FROM support_tickets ORDER BY id DESC LIMIT 100").all();
+  res.json({
+    tickets: rows.map((row) => ({
+      id: row.id,
+      ticketCode: row.ticket_code,
+      userId: row.user_id,
+      name: row.name,
+      email: row.email,
+      category: row.category,
+      subject: row.subject,
+      message: row.message,
+      status: row.status,
+      createdAt: row.created_at
+    }))
+  });
+});
+
+app.patch("/api/support/:id/status", requireAuth, requireAdmin, async (req, res) => {
+  const status = String(req.body.status || "").trim();
+  if (!["open", "in_progress", "resolved"].includes(status)) {
+    return res.status(400).json({ error: "Status must be 'open', 'in_progress', or 'resolved'." });
+  }
+
+  if (req.sb) {
+    const { data, error } = await req.sb
+      .from("support_tickets")
+      .update({ status })
+      .eq("id", req.params.id)
+      .select("*")
+      .single();
+    if (error) return res.status(400).json({ error: error.message });
+    return res.json({
+      ticket: {
+        id: data.id,
+        ticketCode: data.ticket_code,
+        status: data.status,
+        subject: data.subject
+      }
+    });
+  }
+
+  const id = Number(req.params.id);
+  const existing = db.prepare("SELECT * FROM support_tickets WHERE id = ?").get(id);
+  if (!existing) return res.status(404).json({ error: "Support ticket not found." });
+
+  db.prepare("UPDATE support_tickets SET status = ? WHERE id = ?").run(status, id);
+  const updated = db.prepare("SELECT * FROM support_tickets WHERE id = ?").get(id);
+  res.json({
+    ticket: {
+      id: updated.id,
+      ticketCode: updated.ticket_code,
+      status: updated.status,
+      subject: updated.subject
+    }
+  });
+});
+
+app.delete("/api/support/:id", requireAuth, requireAdmin, async (req, res) => {
+  if (req.sb) {
+    const { error } = await req.sb.from("support_tickets").delete().eq("id", req.params.id);
+    if (error) return res.status(400).json({ error: error.message });
+    return res.json({ ok: true });
+  }
+
+  const id = Number(req.params.id);
+  db.prepare("DELETE FROM support_tickets WHERE id = ?").run(id);
+  res.json({ ok: true });
+});
+
+// =========================================================================
+// Client Portal Endpoints (Authenticated Client — Own Records Only)
+// =========================================================================
+
+app.get("/api/client/overview", requireAuth, async (req, res) => {
+  if (req.sb) {
+    const [svcRes, myTicketsRes, mySupportRes] = await Promise.all([
+      req.sb.from("services").select("*, service_categories(name)").eq("status", "open").order("name", { ascending: true }),
+      req.sb.from("tickets").select("*, services(name, slug, est_service_minutes, open_time, close_time)").eq("user_id", req.user.id).order("created_at", { ascending: false }).limit(30),
+      req.sb.from("support_tickets").select("*").eq("user_id", req.user.id).order("created_at", { ascending: false }).limit(20)
+    ]);
+
+    if (svcRes.error) return res.status(400).json({ error: svcRes.error.message });
+    if (myTicketsRes.error) return res.status(400).json({ error: myTicketsRes.error.message });
+
+    const openServices = (svcRes.data || []).map((s) => sbRepo.mapService(s));
+    const myTickets = (myTicketsRes.data || []).map((t) => ({
+      ...sbRepo.mapTicket(t),
+      serviceName: t.services?.name || "Service",
+      serviceSlug: t.services?.slug || ""
+    }));
+    const mySupportTickets = (mySupportRes.data || []).map((r) => ({
+      id: r.id,
+      ticketCode: r.ticket_code,
+      category: r.category,
+      subject: r.subject,
+      status: r.status,
+      createdAt: r.created_at
+    }));
+
+    return res.json({ openServices, myTickets, mySupportTickets });
+  }
+
+  const openRows = db.prepare("SELECT * FROM services WHERE status = 'open' ORDER BY name ASC").all();
+  const openServices = openRows.map((row) => {
+    const st = getServiceQueueState(row);
+    return {
+      ...st.service,
+      nowServingNumber: st.nowServing ? st.nowServing.ticketNumber : null,
+      waitingCount: st.waitingCount,
+      estWaitMinutes: st.estWaitMinutes
+    };
+  });
+
+  const ticketRows = db.prepare(`
+    SELECT t.*, s.name AS service_name, s.slug AS service_slug, s.est_service_minutes
+    FROM tickets t
+    JOIN services s ON s.id = t.service_id
+    WHERE t.user_id = ?
+    ORDER BY t.id DESC
+    LIMIT 30
+  `).all(req.user.id);
+
+  const myTickets = ticketRows.map((row) => ({
+    ...serializeTicket(row),
+    serviceName: row.service_name,
+    serviceSlug: row.service_slug
+  }));
+
+  const supRows = db.prepare(`
+    SELECT * FROM support_tickets
+    WHERE user_id = ?
+    ORDER BY id DESC
+    LIMIT 20
+  `).all(req.user.id);
+
+  res.json({
+    openServices,
+    myTickets,
+    mySupportTickets: supRows.map((r) => ({
+      id: r.id,
+      ticketCode: r.ticket_code,
+      category: r.category,
+      subject: r.subject,
+      status: r.status,
+      createdAt: r.created_at
+    }))
+  });
+});
+
+app.post("/api/client/join", requireAuth, async (req, res) => {
+  const serviceId = req.body.serviceId;
+  const phone = String(req.body.phone || "").trim();
+  const customerName = String(req.body.customerName || req.user.fullName || "").trim();
+
+  if (!serviceId) return res.status(400).json({ error: "Please select a service." });
+  if (!validatePhone(phone)) return res.status(400).json({ error: "Enter a valid mobile number (e.g. 0917 123 4567)." });
+
+  if (req.sb) {
+    const { data, error } = await req.sb.rpc("join_service_queue", {
+      p_service_id: serviceId,
+      p_customer_name: customerName,
+      p_phone: phone,
+      p_source: "qr",
+      p_custom_est_minutes: null
+    });
+    if (error) return res.status(400).json({ error: error.message || "Could not join queue." });
+    return res.status(201).json({ ticket: sbRepo.mapTicket(data) });
+  }
+
+  const svc = db.prepare("SELECT * FROM services WHERE id = ?").get(Number(serviceId));
+  if (!svc) return res.status(404).json({ error: "Service not found." });
+  if (svc.status !== "open") return res.status(409).json({ error: "This queue is currently paused." });
+
+  const created = db.transaction(() => {
+    const maxRow = db.prepare("SELECT COALESCE(MAX(ticket_number), 0) AS maxNum FROM tickets WHERE service_id = ?").get(svc.id);
+    const nextNum = maxRow.maxNum + 1;
+    const r = db.prepare(`
+      INSERT INTO tickets (
+        service_id, user_id, ticket_number, customer_name, phone, status, sms_alert_sent,
+        created_at, custom_est_minutes, extra_minutes, timer_paused, paused_elapsed_sec, source
+      )
+      VALUES (?, ?, ?, ?, ?, 'waiting', 0, ?, NULL, 0, 0, 0, 'qr')
+    `).run(svc.id, req.user.id, nextNum, customerName, phone, nowIso());
+    return db.prepare("SELECT * FROM tickets WHERE id = ?").get(r.lastInsertRowid);
+  })();
+
+  await evaluateQueueAlerts(svc);
+  res.status(201).json({ ticket: serializeTicket(created), serviceSlug: svc.slug });
+});
+
+app.post("/api/client/tickets/:id/leave", requireAuth, async (req, res) => {
+  if (req.sb) {
+    const { data, error } = await req.sb
+      .from("tickets")
+      .update({ status: "cancelled", completed_at: nowIso() })
+      .eq("id", req.params.id)
+      .eq("user_id", req.user.id)
+      .eq("status", "waiting")
+      .select("*")
+      .single();
+
+    if (error || !data) {
+      return res.status(400).json({ error: error?.message || "Could not cancel ticket (must be your own waiting ticket)." });
+    }
+    return res.json({ ticket: sbRepo.mapTicket(data) });
+  }
+
+  const id = Number(req.params.id);
+  const ticket = db.prepare("SELECT * FROM tickets WHERE id = ? AND user_id = ?").get(id, req.user.id);
+  if (!ticket) return res.status(404).json({ error: "Ticket not found in your account." });
+  if (ticket.status !== "waiting") return res.status(400).json({ error: "Only waiting tickets can be cancelled." });
+
+  db.prepare("UPDATE tickets SET status = 'cancelled', completed_at = ? WHERE id = ?").run(nowIso(), id);
+  const updated = db.prepare("SELECT * FROM tickets WHERE id = ?").get(id);
+  res.json({ ticket: serializeTicket(updated) });
+});
+
+// =========================================================================
+// Admin User & Role Management Endpoints (Admin Only)
+// =========================================================================
+
+app.get("/api/admin/users", requireAuth, requireAdmin, async (req, res) => {
+  if (req.sb) {
+    const { data, error } = await req.sb
+      .from("profiles")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .limit(100);
+    if (error) return res.status(400).json({ error: error.message });
+    return res.json({ users: (data || []).map((p) => sbRepo.mapProfile(p, getSubscriptionInfo)) });
+  }
+
+  const rows = db.prepare("SELECT * FROM users ORDER BY id ASC").all();
+  res.json({ users: rows.map(sanitizeUser) });
+});
+
+app.patch("/api/admin/users/:id", requireAuth, requireAdmin, async (req, res) => {
+  const role = req.body.role !== undefined ? String(req.body.role).trim() : undefined;
+  const status = req.body.status !== undefined ? String(req.body.status).trim() : undefined;
+
+  if (role !== undefined && !["admin", "client"].includes(role)) {
+    return res.status(400).json({ error: "Role must be 'admin' or 'client'." });
+  }
+  if (status !== undefined && !["active", "inactive"].includes(status)) {
+    return res.status(400).json({ error: "Status must be 'active' or 'inactive'." });
+  }
+  if (String(req.params.id) === String(req.user.id) && (role === "client" || status === "inactive")) {
+    return res.status(400).json({ error: "You cannot demote or deactivate your own admin account." });
+  }
+
+  if (req.sb) {
+    const patch = {};
+    if (role !== undefined) patch.role = role;
+    if (status !== undefined) patch.status = status;
+    const { data, error } = await req.sb
+      .from("profiles")
+      .update(patch)
+      .eq("id", req.params.id)
+      .select("*")
+      .single();
+    if (error) return res.status(400).json({ error: error.message });
+    return res.json({ user: sbRepo.mapProfile(data, getSubscriptionInfo) });
+  }
+
+  const targetId = Number(req.params.id);
+  const target = db.prepare("SELECT * FROM users WHERE id = ?").get(targetId);
+  if (!target) return res.status(404).json({ error: "User not found." });
+
+  db.prepare("UPDATE users SET role = ?, status = ? WHERE id = ?").run(
+    role || target.role,
+    status || target.status || "active",
+    targetId
+  );
+  const updated = db.prepare("SELECT * FROM users WHERE id = ?").get(targetId);
+  res.json({ user: sanitizeUser(updated) });
 });
 
 // =========================================================================
@@ -1957,10 +2611,10 @@ alertMonitorTimer.unref();
 
 app.use(express.static(path.join(__dirname, "public")));
 
-app.get("/", (req, res) => {
-  const user = getSessionUser(req);
-  if (user) {
-    return res.redirect("/dashboard.html");
+app.get("/", async (req, res) => {
+  const session = await resolveSession(req);
+  if (session) {
+    return res.redirect(session.user.role === "admin" ? "/dashboard.html" : "/client.html");
   }
   res.sendFile(path.join(__dirname, "public", "index.html"));
 });

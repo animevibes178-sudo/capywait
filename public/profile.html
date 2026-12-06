@@ -77,8 +77,8 @@
               <input id="input-service" class="form-control" type="text" placeholder="e.g. Information Technology / 3rd Year">
             </div>
             <div class="form-group">
-              <label class="form-label" for="input-role">Role</label>
-              <input id="input-role" class="form-control" type="text" placeholder="e.g. Student, Clinic Admin, Owner">
+              <label class="form-label" for="input-role">Account Role (Managed by Admin)</label>
+              <input id="input-role" class="form-control" type="text" disabled>
             </div>
             <div class="form-group">
               <label class="form-label" for="input-member-since">Member Since</label>
@@ -95,9 +95,12 @@
     </div>
   </div>
 
+  <script src="/vendor/supabase.js"></script>
+  <script src="supabase-client.js"></script>
   <script src="app.js"></script>
   <script>
     (async () => {
+      if (window.CapySupabase) await window.CapySupabase.init();
       const user = await window.CapyApp.initAuthLayout({
         activePage: "profile",
         titleKey: "profile_title",

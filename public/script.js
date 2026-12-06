@@ -8,6 +8,7 @@ const message = document.querySelector("#message");
 const submitButton = document.querySelector("#submit-button");
 const submitText = document.querySelector("#submit-text");
 const demoLoginBtn = document.querySelector("#demo-login-btn");
+const demoClientBtn = document.querySelector("#demo-client-btn");
 
 function setMessage(text, success = false) {
   message.textContent = text;
@@ -15,14 +16,20 @@ function setMessage(text, success = false) {
   message.classList.toggle("success", success);
 }
 
+function redirectByRole(user) {
+  const target = user && user.role === "admin" ? "/dashboard.html" : "/client.html";
+  window.location.href = target;
+}
+
 // Redirect if already signed in
 (async () => {
   try {
-    await window.CapyApp.api("/api/auth/me");
-    window.location.replace("/dashboard.html");
-  } catch (_) {
-    // Not signed in; stay on login page
-  }
+    if (window.CapySupabase) await window.CapySupabase.init();
+    const data = await window.CapyApp.api("/api/auth/me");
+    if (data && data.user) {
+      window.location.replace(data.user.role === "admin" ? "/dashboard.html" : "/client.html");
+    }
+  } catch (_) {}
 })();
 
 document.querySelector("#toggle-password").addEventListener("click", (event) => {
@@ -36,13 +43,26 @@ async function performLogin(email, password, remember) {
   setMessage("");
   submitButton.disabled = true;
   if (demoLoginBtn) demoLoginBtn.disabled = true;
+  if (demoClientBtn) demoClientBtn.disabled = true;
   submitText.textContent = "Signing in...";
 
   try {
-    const data = await window.CapyApp.api("/api/auth/login", {
-      method: "POST",
-      body: { email, password, remember }
-    });
+    let loggedInUser = null;
+
+    if (window.CapySupabase) {
+      await window.CapySupabase.init();
+    }
+
+    if (window.CapySupabase && window.CapySupabase.isEnabled()) {
+      const result = await window.CapySupabase.signIn(email, password);
+      loggedInUser = result.user;
+    } else {
+      const data = await window.CapyApp.api("/api/auth/login", {
+        method: "POST",
+        body: { email, password, remember }
+      });
+      loggedInUser = data.user;
+    }
 
     if (remember) {
       localStorage.setItem(REMEMBERED_EMAIL_KEY, email);
@@ -50,17 +70,23 @@ async function performLogin(email, password, remember) {
       localStorage.removeItem(REMEMBERED_EMAIL_KEY);
     }
 
-    if (data.user) {
-      window.CapyApp.setTheme(data.user.darkMode);
-      window.CapyApp.setLanguage(data.user.language || "English");
+    if (loggedInUser) {
+      window.CapyApp.setTheme(loggedInUser.darkMode);
+      window.CapyApp.setLanguage(loggedInUser.language || "English");
     }
 
-    setMessage("Signed in! Opening your dashboard...", true);
-    window.location.href = "/dashboard.html";
+    setMessage(
+      loggedInUser?.role === "admin"
+        ? "Signed in as Admin! Opening dashboard..."
+        : "Signed in as Client! Opening your queue portal...",
+      true
+    );
+    redirectByRole(loggedInUser);
   } catch (err) {
     setMessage(err.message || "Incorrect email or password.");
     submitButton.disabled = false;
     if (demoLoginBtn) demoLoginBtn.disabled = false;
+    if (demoClientBtn) demoClientBtn.disabled = false;
     submitText.textContent = "Log In";
   }
 }
@@ -91,6 +117,12 @@ demoLoginBtn?.addEventListener("click", () => {
   emailInput.value = "capywait@gmail.com";
   passwordInput.value = "password123";
   performLogin("capywait@gmail.com", "password123", true);
+});
+
+demoClientBtn?.addEventListener("click", () => {
+  emailInput.value = "client@capywait.com";
+  passwordInput.value = "password123";
+  performLogin("client@capywait.com", "password123", true);
 });
 
 rememberInput.addEventListener("change", () => {

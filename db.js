@@ -29,7 +29,8 @@ function initSchema() {
       full_name TEXT NOT NULL,
       email TEXT NOT NULL UNIQUE,
       password_hash TEXT NOT NULL,
-      role TEXT NOT NULL DEFAULT 'Owner',
+      role TEXT NOT NULL DEFAULT 'client',
+      status TEXT NOT NULL DEFAULT 'active',
       service_department TEXT NOT NULL DEFAULT '',
       member_since TEXT NOT NULL,
       notifications INTEGER NOT NULL DEFAULT 1,
@@ -67,6 +68,7 @@ function initSchema() {
     CREATE TABLE IF NOT EXISTS tickets (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       service_id INTEGER NOT NULL,
+      user_id INTEGER NULL,
       ticket_number INTEGER NOT NULL,
       customer_name TEXT NOT NULL,
       phone TEXT NOT NULL DEFAULT '',
@@ -83,6 +85,7 @@ function initSchema() {
       actual_duration_sec INTEGER NULL,
       source TEXT NOT NULL DEFAULT 'qr',
       FOREIGN KEY (service_id) REFERENCES services(id) ON DELETE CASCADE,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL,
       UNIQUE(service_id, ticket_number)
     );
 
@@ -142,6 +145,9 @@ function initSchema() {
 
   // Safe incremental migrations for existing databases
   const userCols = db.prepare("PRAGMA table_info(users)").all().map((c) => c.name);
+  if (!userCols.includes("status")) {
+    db.exec("ALTER TABLE users ADD COLUMN status TEXT NOT NULL DEFAULT 'active'");
+  }
   if (!userCols.includes("subscription_plan")) {
     db.exec("ALTER TABLE users ADD COLUMN subscription_plan TEXT NOT NULL DEFAULT 'trial'");
   }
@@ -151,6 +157,11 @@ function initSchema() {
   if (!userCols.includes("subscription_ends_at")) {
     db.exec("ALTER TABLE users ADD COLUMN subscription_ends_at TEXT NULL");
   }
+
+  // Normalize legacy roles into 'admin' / 'client' cleanly for role-based enforcement
+  db.prepare("UPDATE users SET role = 'admin' WHERE email = 'capywait@gmail.com' AND role NOT IN ('admin', 'client')").run();
+  db.prepare("UPDATE users SET role = 'admin' WHERE LOWER(role) IN ('owner', 'admin', 'student') AND id = 1").run();
+  db.prepare("UPDATE users SET role = 'client' WHERE role NOT IN ('admin', 'client')").run();
 
   // Ensure existing users without a trial_ends_at start with an active 24-hour trial
   const defaultTrialEnd = addHoursIso(24);
@@ -162,6 +173,9 @@ function initSchema() {
   `).run(defaultTrialEnd);
 
   const ticketCols = db.prepare("PRAGMA table_info(tickets)").all().map((c) => c.name);
+  if (!ticketCols.includes("user_id")) {
+    db.exec("ALTER TABLE tickets ADD COLUMN user_id INTEGER NULL");
+  }
   if (!ticketCols.includes("started_at")) {
     db.exec("ALTER TABLE tickets ADD COLUMN started_at TEXT");
     db.exec("UPDATE tickets SET started_at = called_at WHERE started_at IS NULL AND called_at IS NOT NULL");
@@ -274,15 +288,15 @@ function seedDemoData() {
 
     const userResult = db.prepare(`
       INSERT INTO users (
-        full_name, email, password_hash, role, service_department, member_since,
+        full_name, email, password_hash, role, status, service_department, member_since,
         notifications, language, dark_mode, subscription_plan, trial_ends_at, subscription_ends_at, created_at
       )
-      VALUES (?, ?, ?, ?, ?, ?, 1, 'English', 0, 'trial', ?, NULL, ?)
+      VALUES (?, ?, ?, ?, 'active', ?, ?, 1, 'English', 0, 'trial', ?, NULL, ?)
     `).run(
       "Capywait",
       "capywait@gmail.com",
       passwordHash,
-      "Student",
+      "admin",
       "Information Technology / 3rd Year",
       "September 2025",
       trialEndsAt,
@@ -290,6 +304,15 @@ function seedDemoData() {
     );
 
     const userId = userResult.lastInsertRowid;
+
+    // Also seed a demo Client account so both Admin and Client role views can be tested immediately
+    db.prepare(`
+      INSERT OR IGNORE INTO users (
+        full_name, email, password_hash, role, status, service_department, member_since,
+        notifications, language, dark_mode, subscription_plan, trial_ends_at, subscription_ends_at, created_at
+      )
+      VALUES (?, ?, ?, 'client', 'active', 'Customer', 'September 2025', 1, 'English', 0, 'trial', ?, NULL, ?)
+    `).run("Juan Dela Cruz", "client@capywait.com", passwordHash, trialEndsAt, createdNow);
 
     db.prepare(`
       INSERT OR IGNORE INTO sms_settings (user_id, provider, api_key, sender_name, enabled, updated_at)

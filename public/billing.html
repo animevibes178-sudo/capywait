@@ -193,13 +193,17 @@
     </div>
   </div>
 
+  <script src="/vendor/supabase.js"></script>
+  <script src="supabase-client.js"></script>
   <script src="app.js"></script>
   <script>
     (async () => {
+      if (window.CapySupabase) await window.CapySupabase.init();
       const user = await window.CapyApp.initAuthLayout({
         activePage: "billing",
         titleKey: "billing_title",
-        fallbackTitle: "Billing & Plans"
+        fallbackTitle: "Billing & Plans",
+        requireAdminPage: true
       });
       if (!user) return;
 

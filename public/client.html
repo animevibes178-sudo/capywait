@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>My Queue Portal | Capywait</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app-shell">
+    <div id="sidebar-mount"></div>
+    <div class="app-main">
+      <div id="header-mount"></div>
+
+      <main class="app-content">
+        <!-- Welcome Banner -->
+        <section class="status-banner" style="margin-bottom:22px;">
+          <div class="status-banner-left">
+            <h2 id="client-welcome">Welcome back!</h2>
+            <div class="status-banner-meta">
+              <span>Join an open queue below or track your active tickets in real time.</span>
+            </div>
+          </div>
+          <div class="status-banner-right">
+            <span class="sub-pill pro"><span class="badge-dot"></span> Client Access (Own Records Only)</span>
+            <a href="/support.html" class="banner-toggle-btn" style="text-decoration:none;">Need Help?</a>
+          </div>
+        </section>
+
+        <!-- Available Open Queues -->
+        <section class="card" style="margin-bottom:22px;">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title" style="font-size:18px;">Open Service Queues</h2>
+              <p class="card-subtitle">Live services currently accepting tickets. Click Join Queue to claim your spot.</p>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-refresh-client">Refresh</button>
+          </div>
+          <div id="open-services-grid" class="services-grid">
+            <div class="empty-state" style="grid-column:1 / -1;"><p>Loading open queues...</p></div>
+          </div>
+        </section>
+
+        <!-- My Queue Tickets (Own records only via RLS / user_id) -->
+        <section class="card" style="margin-bottom:22px;">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title" style="font-size:18px;">My Queue Tickets</h2>
+              <p class="card-subtitle">Only tickets belonging to your account are visible here.</p>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Ticket #</th>
+                  <th>Service</th>
+                  <th>Mobile</th>
+                  <th>Status</th>
+                  <th>Joined</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="my-tickets-tbody">
+                <tr><td colspan="6" style="text-align:center;padding:24px;color:var(--text-muted);">Loading your tickets...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- My Support Requests -->
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title" style="font-size:18px;">My Support Requests</h2>
+              <p class="card-subtitle">Track questions or issues you submitted to Capywait Support.</p>
+            </div>
+            <a href="/support.html" class="btn btn-primary btn-sm">+ New Support Ticket</a>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Code</th>
+                  <th>Category</th>
+                  <th>Subject</th>
+                  <th>Status</th>
+                  <th>Date</th>
+                </tr>
+              </thead>
+              <tbody id="my-support-tbody">
+                <tr><td colspan="5" style="text-align:center;padding:24px;color:var(--text-muted);">Loading support requests...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Join Queue Modal -->
+  <div class="modal-overlay" id="client-join-modal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" style="max-width:440px;">
+      <div class="modal-header">
+        <div>
+          <h3 id="join-modal-title" style="margin:0;">Join Queue</h3>
+          <p id="join-modal-sub" style="margin:4px 0 0;font-size:12.5px;color:var(--text-muted);"></p>
+        </div>
+        <button type="button" class="modal-close" id="join-modal-close" aria-label="Close">×</button>
+      </div>
+      <form id="client-join-form" class="form-grid" style="gap:14px;" novalidate>
+        <input type="hidden" id="join-service-id">
+        <div class="form-group">
+          <label class="form-label" for="join-name">Your Name</label>
+          <input id="join-name" class="form-control" type="text" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="join-phone">Mobile Number (for SMS alerts)</label>
+          <input id="join-phone" class="form-control" type="tel" placeholder="e.g. 0917 123 4567" required>
+        </div>
+        <p class="message" id="join-modal-msg"></p>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" id="join-modal-cancel">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="join-modal-submit">Join Queue →</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="/vendor/supabase.js"></script>
+  <script src="supabase-client.js"></script>
+  <script src="app.js"></script>
+  <script>
+    (async () => {
+      if (window.CapySupabase) await window.CapySupabase.init();
+      const user = await window.CapyApp.initAuthLayout({
+        activePage: "client-home",
+        fallbackTitle: "My Queue Portal"
+      });
+      if (!user) return;
+
+      document.getElementById("client-welcome").textContent = `Hi, ${user.fullName}!`;
+      document.getElementById("join-name").value = user.fullName || "";
+
+      const servicesGrid = document.getElementById("open-services-grid");
+      const ticketsTbody = document.getElementById("my-tickets-tbody");
+      const supportTbody = document.getElementById("my-support-tbody");
+
+      const joinModal = document.getElementById("client-join-modal");
+      const joinForm = document.getElementById("client-join-form");
+      const joinMsg = document.getElementById("join-modal-msg");
+      const joinSubmit = document.getElementById("join-modal-submit");
+      let openServicesCache = [];
+
+      function closeJoinModal() {
+        joinModal.hidden = true;
+        joinMsg.textContent = "";
+        joinMsg.classList.remove("visible");
+      }
+
+      document.getElementById("join-modal-close").addEventListener("click", closeJoinModal);
+      document.getElementById("join-modal-cancel").addEventListener("click", closeJoinModal);
+      joinModal.addEventListener("click", (e) => { if (e.target === joinModal) closeJoinModal(); });
+
+      function statusBadge(status) {
+        const labels = { waiting: "Waiting", serving: "Serving Now", done: "Done", skipped: "Skipped", cancelled: "Cancelled" };
+        return `<span class="badge badge-${status}"><span class="badge-dot"></span> ${labels[status] || status}</span>`;
+      }
+
+      async function loadOverview() {
+        try {
+          const data = await window.CapyApp.api("/api/client/overview");
+          openServicesCache = data.openServices || [];
+
+          if (!openServicesCache.length) {
+            servicesGrid.innerHTML = `<div class="empty-state" style="grid-column:1 / -1;"><p style="margin:0;">No queues are open right now. Check back soon!</p></div>`;
+          } else {
+            servicesGrid.innerHTML = openServicesCache.map((s) => `
+              <article class="card service-card" style="background:var(--surface-subtle);">
+                <div class="service-card-top">
+                  <div>
+                    <h3 class="card-title">${window.CapyApp.escapeHtml(s.name)}</h3>
+                    <p class="card-subtitle">${window.CapyApp.escapeHtml(s.category)}</p>
+                  </div>
+                  <span class="badge badge-open"><span class="badge-dot"></span> Open</span>
+                </div>
+                <p style="margin:0;font-size:12.5px;color:var(--text-muted);line-height:1.5;">${window.CapyApp.escapeHtml(s.description)}</p>
+                <div class="service-card-meta">
+                  <span>${window.CapyApp.formatTime12h(s.openTime)} – ${window.CapyApp.formatTime12h(s.closeTime)}</span>
+                  <span>•</span>
+                  <span>~${s.estServiceMinutes} mins / person</span>
+                </div>
+                <div class="service-card-actions">
+                  <button type="button" class="btn btn-primary btn-sm" data-join-id="${window.CapyApp.escapeHtml(s.id)}">Join Queue →</button>
+                  <a href="/join.html?service=${encodeURIComponent(s.slug)}" class="btn btn-secondary btn-sm">Open Mobile View</a>
+                </div>
+              </article>
+            `).join("");
+          }
+
+          const myTickets = data.myTickets || [];
+          if (!myTickets.length) {
+            ticketsTbody.innerHTML = `<tr><td colspan="6" style="text-align:center;padding:24px;color:var(--text-muted);">You haven't joined a queue yet. Pick an open service above!</td></tr>`;
+          } else {
+            ticketsTbody.innerHTML = myTickets.map((t) => `
+              <tr>
+                <td><strong>#${t.ticketNumber}</strong></td>
+                <td><strong>${window.CapyApp.escapeHtml(t.serviceName)}</strong></td>
+                <td>${window.CapyApp.escapeHtml(t.phone || "—")}</td>
+                <td>${statusBadge(t.status)}</td>
+                <td>${window.CapyApp.escapeHtml(window.CapyApp.formatDateTime(t.createdAt))}</td>
+                <td>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                    ${t.serviceSlug ? `<a class="btn btn-secondary btn-sm" href="/join.html?service=${encodeURIComponent(t.serviceSlug)}&ticket=${encodeURIComponent(t.id)}">Live Ticket</a>` : ""}
+                    ${t.status === "waiting" ? `<button type="button" class="btn btn-danger-outline btn-sm" data-leave-id="${window.CapyApp.escapeHtml(t.id)}">Leave</button>` : ""}
+                  </div>
+                </td>
+              </tr>
+            `).join("");
+          }
+
+          const mySup = data.mySupportTickets || [];
+          if (!mySup.length) {
+            supportTbody.innerHTML = `<tr><td colspan="5" style="text-align:center;padding:22px;color:var(--text-muted);">No support requests submitted yet.</td></tr>`;
+          } else {
+            const supBadges = {
+              open: `<span class="badge badge-blue"><span class="badge-dot"></span> Open</span>`,
+              in_progress: `<span class="badge badge-warning"><span class="badge-dot"></span> In Progress</span>`,
+              resolved: `<span class="badge badge-open"><span class="badge-dot"></span> Resolved</span>`
+            };
+            supportTbody.innerHTML = mySup.map((r) => `
+              <tr>
+                <td><code>${window.CapyApp.escapeHtml(r.ticketCode)}</code></td>
+                <td>${window.CapyApp.escapeHtml(r.category)}</td>
+                <td><strong>${window.CapyApp.escapeHtml(r.subject)}</strong></td>
+                <td>${supBadges[r.status] || window.CapyApp.escapeHtml(r.status)}</td>
+                <td>${window.CapyApp.escapeHtml(window.CapyApp.formatFullDateTime(r.createdAt))}</td>
+              </tr>
+            `).join("");
+          }
+        } catch (err) {
+          window.CapyApp.toast(err.message || "Could not load portal.", "error");
+        }
+      }
+
+      servicesGrid.addEventListener("click", (e) => {
+        const btn = e.target.closest("button[data-join-id]");
+        if (!btn) return;
+        const svc = openServicesCache.find((s) => String(s.id) === String(btn.dataset.joinId));
+        if (!svc) return;
+        document.getElementById("join-service-id").value = svc.id;
+        document.getElementById("join-modal-title").textContent = `Join ${svc.name}`;
+        document.getElementById("join-modal-sub").textContent = `${svc.category} · ~${svc.estServiceMinutes} mins / person`;
+        joinModal.hidden = false;
+        document.getElementById("join-phone").focus();
+      });
+
+      joinForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        joinMsg.classList.remove("visible");
+
+        const serviceId = document.getElementById("join-service-id").value;
+        const customerName = document.getElementById("join-name").value.trim();
+        const phone = document.getElementById("join-phone").value.trim();
+
+        joinSubmit.disabled = true;
+        try {
+          const data = await window.CapyApp.api("/api/client/join", {
+            method: "POST",
+            body: { serviceId, customerName, phone }
+          });
+          closeJoinModal();
+          window.CapyApp.toast(`Joined queue! Your ticket is #${data.ticket.ticketNumber}.`, "success");
+          await loadOverview();
+        } catch (err) {
+          joinMsg.textContent = err.message || "Could not join queue.";
+          joinMsg.classList.add("visible");
+        } finally {
+          joinSubmit.disabled = false;
+        }
+      });
+
+      ticketsTbody.addEventListener("click", async (e) => {
+        const btn = e.target.closest("button[data-leave-id]");
+        if (!btn) return;
+        const ok = await window.CapyApp.confirmModal({
+          title: "Leave Queue?",
+          message: "Cancel your waiting ticket and give up your spot in line?",
+          confirmText: "Leave Queue",
+          danger: true
+        });
+        if (!ok) return;
+
+        try {
+          await window.CapyApp.api(`/api/client/tickets/${encodeURIComponent(btn.dataset.leaveId)}/leave`, { method: "POST" });
+          window.CapyApp.toast("Ticket cancelled.", "info");
+          await loadOverview();
+        } catch (err) {
+          window.CapyApp.toast(err.message, "error");
+        }
+      });
+
+      document.getElementById("btn-refresh-client").addEventListener("click", loadOverview);
+      await loadOverview();
+    })();
+  </script>
+</body>
+</html>

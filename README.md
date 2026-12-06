@@ -32,11 +32,21 @@ The server starts on port `3000` (or `process.env.PORT`) and prints both URLs:
 - **Local:** `http://localhost:3000`
 - **Phone (Same Wi-Fi):** `http://<YOUR_LAN_IP>:3000`
 
-### Demo Login
-On first startup, Capywait automatically seeds `./data/capywait.db` with a realistic demo queue:
-- **Email:** `capywait@gmail.com`
-- **Password:** `password123`
-- **Customer Demo Queue:** `http://localhost:3000/join.html?service=capywait-dental`
+### Demo Login (Local Mode)
+On first startup, Capywait automatically seeds `./data/capywait.db` with both roles:
+- **Admin Demo:** `capywait@gmail.com` / `password123` → opens `/dashboard.html`
+- **Client Demo:** `client@capywait.com` / `password123` → opens `/client.html`
+- **Customer Zero-Login QR Queue:** `http://localhost:3000/join.html?service=capywait-dental`
+
+---
+
+## Supabase PostgreSQL Setup (Defense / Production Mode)
+1. Run [supabase/migrations/20261206000000_init_defense_schema.sql](supabase/migrations/20261206000000_init_defense_schema.sql) in your Supabase project's **SQL Editor** (or via Supabase CLI).
+2. Add your project's public credentials to `.env` locally (see `.env.example`) or Render's **Environment Variables**:
+   - `SUPABASE_URL=https://<your-project-ref>.supabase.co`
+   - `SUPABASE_ANON_KEY=<your-anon-public-key>`
+   *(Never expose `service_role` in client-side code.)*
+3. Sign up an account in Capywait (creates a `'client'` row in `public.profiles` automatically via the `handle_new_user` trigger), then promote your admin account and run live DDL/DML/DQL defense queries from [supabase/defense_demo_queries.sql](supabase/defense_demo_queries.sql).
 
 ---
 

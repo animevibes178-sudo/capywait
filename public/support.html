@@ -200,18 +200,18 @@
       </form>
     </section>
 
-    <!-- My Support Tickets (Authenticated only) -->
+    <!-- My Support Tickets (Client) OR All System Support Tickets (Admin) -->
     <section class="card" id="my-tickets-section" hidden>
       <div class="card-header">
         <div>
-          <h2 class="card-title" style="font-size:18px;">My Support Tickets</h2>
-          <p class="card-subtitle">Track the status of your submitted support requests.</p>
+          <h2 class="card-title" id="tickets-section-title" style="font-size:18px;">My Support Tickets</h2>
+          <p class="card-subtitle" id="tickets-section-sub">Track the status of your submitted support requests.</p>
         </div>
       </div>
       <div class="table-wrap">
         <table class="data-table">
           <thead>
-            <tr>
+            <tr id="tickets-thead-row">
               <th>Ticket #</th>
               <th>Category</th>
               <th>Subject</th>
@@ -220,16 +220,19 @@
             </tr>
           </thead>
           <tbody id="my-tickets-tbody">
-            <tr><td colspan="5" style="text-align:center;padding:24px;color:var(--text-muted);">Loading your tickets...</td></tr>
+            <tr><td colspan="5" style="text-align:center;padding:24px;color:var(--text-muted);">Loading tickets...</td></tr>
           </tbody>
         </table>
       </div>
     </section>
   </template>
 
+  <script src="/vendor/supabase.js"></script>
+  <script src="supabase-client.js"></script>
   <script src="app.js"></script>
   <script>
     (async () => {
+      if (window.CapySupabase) await window.CapySupabase.init();
       const user = await window.CapyApp.initAuthLayout({
         activePage: "support",
         titleKey: "support_title",
@@ -295,16 +298,66 @@
 
       async function loadMyTickets() {
         if (!user) return;
+        const isAdmin = user.role === "admin";
         const section = document.getElementById("my-tickets-section");
+        const titleEl = document.getElementById("tickets-section-title");
+        const subEl = document.getElementById("tickets-section-sub");
+        const theadRow = document.getElementById("tickets-thead-row");
         const tbody = document.getElementById("my-tickets-tbody");
         section.hidden = false;
 
+        if (isAdmin) {
+          titleEl.textContent = "All Support Tickets (Admin Management)";
+          subEl.textContent = "Review all customer & client support inquiries and update resolution status live.";
+          theadRow.innerHTML = `
+            <th>Ticket #</th>
+            <th>From</th>
+            <th>Category</th>
+            <th>Subject</th>
+            <th>Status</th>
+            <th>Submitted</th>
+            <th>Action</th>
+          `;
+        }
+
         try {
-          const { tickets } = await window.CapyApp.api("/api/support/mine");
+          const endpoint = isAdmin ? "/api/support/all" : "/api/support/mine";
+          const { tickets } = await window.CapyApp.api(endpoint);
+          const colSpan = isAdmin ? 7 : 5;
           if (!tickets || !tickets.length) {
-            tbody.innerHTML = `<tr><td colspan="5" style="text-align:center;padding:24px;color:var(--text-muted);">No support requests submitted yet.</td></tr>`;
+            tbody.innerHTML = `<tr><td colspan="${colSpan}" style="text-align:center;padding:24px;color:var(--text-muted);">No support requests submitted yet.</td></tr>`;
             return;
           }
+
+          if (isAdmin) {
+            tbody.innerHTML = tickets.map((t) => `
+              <tr>
+                <td><code>${window.CapyApp.escapeHtml(t.ticketCode)}</code></td>
+                <td>
+                  <strong>${window.CapyApp.escapeHtml(t.name)}</strong><br>
+                  <span style="font-size:11px;color:var(--text-muted);">${window.CapyApp.escapeHtml(t.email)}</span>
+                </td>
+                <td>${window.CapyApp.escapeHtml(t.category)}</td>
+                <td>
+                  <strong>${window.CapyApp.escapeHtml(t.subject)}</strong>
+                  <div style="font-size:11.5px;color:var(--text-muted);margin-top:3px;max-width:280px;">${window.CapyApp.escapeHtml(t.message)}</div>
+                </td>
+                <td>
+                  <select class="form-control" style="min-height:34px;padding:4px 8px;font-size:12px;" data-status-id="${window.CapyApp.escapeHtml(t.id)}" aria-label="Ticket status">
+                    <option value="open" ${t.status === "open" ? "selected" : ""}>Open</option>
+                    <option value="in_progress" ${t.status === "in_progress" ? "selected" : ""}>In Progress</option>
+                    <option value="resolved" ${t.status === "resolved" ? "selected" : ""}>Resolved</option>
+                  </select>
+                </td>
+                <td>${window.CapyApp.escapeHtml(window.CapyApp.formatFullDateTime(t.createdAt))}</td>
+                <td>
+                  <button type="button" class="btn btn-danger-outline btn-sm" data-delete-id="${window.CapyApp.escapeHtml(t.id)}">Delete</button>
+                </td>
+              </tr>
+            `).join("");
+            return;
+          }
+
           const badgeMap = {
             open: `<span class="badge badge-blue"><span class="badge-dot"></span> Open</span>`,
             in_progress: `<span class="badge badge-warning"><span class="badge-dot"></span> In Progress</span>`,
@@ -320,9 +373,43 @@
             </tr>
           `).join("");
         } catch (err) {
-          tbody.innerHTML = `<tr><td colspan="5" style="text-align:center;padding:20px;color:var(--danger);">Could not load tickets.</td></tr>`;
+          tbody.innerHTML = `<tr><td colspan="7" style="text-align:center;padding:20px;color:var(--danger);">Could not load tickets.</td></tr>`;
         }
       }
+
+      document.getElementById("my-tickets-tbody")?.addEventListener("change", async (e) => {
+        const sel = e.target.closest("select[data-status-id]");
+        if (!sel) return;
+        try {
+          await window.CapyApp.api(`/api/support/${encodeURIComponent(sel.dataset.statusId)}/status`, {
+            method: "PATCH",
+            body: { status: sel.value }
+          });
+          window.CapyApp.toast("Support ticket status updated!", "success");
+        } catch (err) {
+          window.CapyApp.toast(err.message, "error");
+          loadMyTickets();
+        }
+      });
+
+      document.getElementById("my-tickets-tbody")?.addEventListener("click", async (e) => {
+        const btn = e.target.closest("button[data-delete-id]");
+        if (!btn) return;
+        const ok = await window.CapyApp.confirmModal({
+          title: "Delete Support Ticket?",
+          message: "Permanently delete this support ticket record?",
+          confirmText: "Delete",
+          danger: true
+        });
+        if (!ok) return;
+        try {
+          await window.CapyApp.api(`/api/support/${encodeURIComponent(btn.dataset.deleteId)}`, { method: "DELETE" });
+          window.CapyApp.toast("Support ticket deleted.", "info");
+          loadMyTickets();
+        } catch (err) {
+          window.CapyApp.toast(err.message, "error");
+        }
+      });
 
       form.addEventListener("submit", async (e) => {
         e.preventDefault();

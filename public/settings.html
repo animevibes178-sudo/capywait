@@ -154,6 +154,31 @@
             <p class="message" id="sms-test-result" style="margin-top:12px;" role="status" aria-live="polite"></p>
           </div>
         </section>
+
+        <!-- Admin-Only User & Role Management Section -->
+        <section class="card" id="admin-users-section" hidden>
+          <div class="card-header">
+            <div>
+              <h2 class="card-title" style="font-size:20px;">User Accounts & Roles (Admin Only)</h2>
+              <p class="card-subtitle">Manage registered <code>public.profiles</code> accounts and Admin / Client role permissions.</p>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Email</th>
+                  <th>Role</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody id="admin-users-tbody">
+                <tr><td colspan="4" style="text-align:center;padding:22px;color:var(--text-muted);">Loading users...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
       </main>
     </div>
   </div>
@@ -187,15 +212,27 @@
     </div>
   </div>
 
+  <script src="/vendor/supabase.js"></script>
+  <script src="supabase-client.js"></script>
   <script src="app.js"></script>
   <script>
     (async () => {
+      if (window.CapySupabase) await window.CapySupabase.init();
       const user = await window.CapyApp.initAuthLayout({
         activePage: "settings",
         titleKey: "settings_title",
         fallbackTitle: "Settings"
       });
       if (!user) return;
+
+      // Hide SMS Gateway config from non-admin clients; show Admin User Management only to admins
+      const smsSection = document.getElementById("sms");
+      const adminUsersSection = document.getElementById("admin-users-section");
+      if (user.role !== "admin") {
+        if (smsSection) smsSection.hidden = true;
+      } else {
+        if (adminUsersSection) adminUsersSection.hidden = false;
+      }
 
       const notifToggle = document.getElementById("toggle-notifications");
       const langSelect = document.getElementById("select-language");
@@ -383,8 +420,60 @@
         }
       });
 
-      const smsInitial = await window.CapyApp.api("/api/sms-settings");
-      renderSmsSettings(smsInitial);
+      if (user.role === "admin") {
+        const smsInitial = await window.CapyApp.api("/api/sms-settings");
+        renderSmsSettings(smsInitial);
+
+        const usersTbody = document.getElementById("admin-users-tbody");
+        async function loadAdminUsers() {
+          try {
+            const { users } = await window.CapyApp.api("/api/admin/users");
+            usersTbody.innerHTML = (users || []).map((u) => {
+              const isSelf = String(u.id) === String(user.id);
+              return `
+                <tr>
+                  <td><strong>${window.CapyApp.escapeHtml(u.fullName)}</strong>${isSelf ? ` <span class="badge badge-neutral" style="font-size:10px;padding:2px 6px;">You</span>` : ""}</td>
+                  <td>${window.CapyApp.escapeHtml(u.email)}</td>
+                  <td>
+                    <select class="form-control" style="min-height:34px;padding:4px 8px;font-size:12px;" data-user-role="${window.CapyApp.escapeHtml(u.id)}" ${isSelf ? "disabled" : ""}>
+                      <option value="admin" ${u.role === "admin" ? "selected" : ""}>Admin</option>
+                      <option value="client" ${u.role === "client" ? "selected" : ""}>Client</option>
+                    </select>
+                  </td>
+                  <td>
+                    <select class="form-control" style="min-height:34px;padding:4px 8px;font-size:12px;" data-user-status="${window.CapyApp.escapeHtml(u.id)}" ${isSelf ? "disabled" : ""}>
+                      <option value="active" ${u.status !== "inactive" ? "selected" : ""}>Active</option>
+                      <option value="inactive" ${u.status === "inactive" ? "selected" : ""}>Inactive</option>
+                    </select>
+                  </td>
+                </tr>
+              `;
+            }).join("");
+          } catch (err) {
+            usersTbody.innerHTML = `<tr><td colspan="4" style="text-align:center;padding:20px;color:var(--danger);">${window.CapyApp.escapeHtml(err.message)}</td></tr>`;
+          }
+        }
+
+        usersTbody.addEventListener("change", async (e) => {
+          const roleSel = e.target.closest("select[data-user-role]");
+          const statusSel = e.target.closest("select[data-user-status]");
+          if (!roleSel && !statusSel) return;
+          const uid = roleSel ? roleSel.dataset.userRole : statusSel.dataset.userStatus;
+          const body = roleSel ? { role: roleSel.value } : { status: statusSel.value };
+          try {
+            await window.CapyApp.api(`/api/admin/users/${encodeURIComponent(uid)}`, {
+              method: "PATCH",
+              body
+            });
+            window.CapyApp.toast("User permissions updated!", "success");
+          } catch (err) {
+            window.CapyApp.toast(err.message, "error");
+            loadAdminUsers();
+          }
+        });
+
+        await loadAdminUsers();
+      }
 
       // ===================================================================
       // Change Password Modal
