@@ -444,6 +444,7 @@ module.exports = {
   getSanitizedSmsSettings,
   getSmsModeForService,
   saveSmsSettings,
+  dispatchExternalSms,
   sendSmsAlert,
   sendTestSms
 };

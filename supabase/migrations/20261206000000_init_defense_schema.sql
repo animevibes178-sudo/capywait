@@ -369,6 +369,219 @@ BEGIN
 END;
 $$;
 
+-- Safe public QR status RPC (returns service metadata + live counts without exposing other customers' PII)
+CREATE OR REPLACE FUNCTION public.get_public_service_status(p_slug VARCHAR)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_svc public.services;
+  v_cat_name VARCHAR(80);
+  v_serving public.tickets;
+  v_waiting_count INTEGER;
+  v_sms_provider VARCHAR(20);
+  v_sms_enabled BOOLEAN;
+  v_sms_has_key BOOLEAN;
+BEGIN
+  SELECT *
+    INTO v_svc
+    FROM public.services
+   WHERE LOWER(slug) = LOWER(TRIM(p_slug))
+   LIMIT 1;
+
+  IF NOT FOUND THEN
+    RETURN NULL;
+  END IF;
+
+  SELECT name
+    INTO v_cat_name
+    FROM public.service_categories
+   WHERE id = v_svc.category_id;
+
+  SELECT * INTO v_serving
+    FROM public.tickets
+   WHERE service_id = v_svc.id AND status = 'serving'
+   ORDER BY ticket_number ASC
+   LIMIT 1;
+
+  SELECT COUNT(*) INTO v_waiting_count
+    FROM public.tickets
+   WHERE service_id = v_svc.id AND status = 'waiting';
+
+  SELECT provider, enabled, (NULLIF(TRIM(api_key), '') IS NOT NULL)
+    INTO v_sms_provider, v_sms_enabled, v_sms_has_key
+    FROM public.sms_settings
+   WHERE user_id = v_svc.user_id
+   LIMIT 1;
+
+  RETURN jsonb_build_object(
+    'service', jsonb_build_object(
+      'id', v_svc.id,
+      'user_id', v_svc.user_id,
+      'name', v_svc.name,
+      'slug', v_svc.slug,
+      'category', COALESCE(v_cat_name, 'Other'),
+      'description', v_svc.description,
+      'open_time', to_char(v_svc.open_time, 'HH24:MI'),
+      'close_time', to_char(v_svc.close_time, 'HH24:MI'),
+      'est_service_minutes', v_svc.est_service_minutes,
+      'status', v_svc.status
+    ),
+    'now_serving', CASE WHEN v_serving.id IS NULL THEN NULL ELSE jsonb_build_object(
+      'ticket_number', v_serving.ticket_number,
+      'started_at', COALESCE(v_serving.started_at, v_serving.called_at, v_serving.created_at),
+      'custom_est_minutes', v_serving.custom_est_minutes,
+      'extra_minutes', v_serving.extra_minutes,
+      'timer_paused', v_serving.timer_paused,
+      'paused_elapsed_sec', v_serving.paused_elapsed_sec
+    ) END,
+    'waiting_count', COALESCE(v_waiting_count, 0),
+    'sms_provider', COALESCE(v_sms_provider, 'demo'),
+    'sms_enabled', COALESCE(v_sms_enabled, TRUE),
+    'sms_has_key', COALESCE(v_sms_has_key, FALSE)
+  );
+END;
+$$;
+
+-- Safe public QR ticket polling RPC (scoped strictly to the unguessable UUID ticket_id)
+CREATE OR REPLACE FUNCTION public.get_public_ticket_status(p_ticket_id UUID)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_ticket public.tickets;
+  v_svc public.services;
+  v_cat_name VARCHAR(80);
+  v_serving public.tickets;
+  v_waiting_ahead INTEGER := 0;
+  v_alerts JSONB := '[]'::jsonb;
+  v_sms_provider VARCHAR(20);
+  v_sms_enabled BOOLEAN;
+  v_sms_has_key BOOLEAN;
+BEGIN
+  SELECT * INTO v_ticket FROM public.tickets WHERE id = p_ticket_id;
+  IF NOT FOUND THEN
+    RETURN NULL;
+  END IF;
+
+  SELECT *
+    INTO v_svc
+    FROM public.services
+   WHERE id = v_ticket.service_id;
+
+  IF NOT FOUND THEN
+    RETURN NULL;
+  END IF;
+
+  SELECT name
+    INTO v_cat_name
+    FROM public.service_categories
+   WHERE id = v_svc.category_id;
+
+  SELECT * INTO v_serving
+    FROM public.tickets
+   WHERE service_id = v_svc.id AND status = 'serving'
+   ORDER BY ticket_number ASC
+   LIMIT 1;
+
+  IF v_ticket.status = 'waiting' THEN
+    SELECT COUNT(*) INTO v_waiting_ahead
+      FROM public.tickets
+     WHERE service_id = v_svc.id
+       AND status = 'waiting'
+       AND ticket_number < v_ticket.ticket_number;
+  END IF;
+
+  SELECT COALESCE(jsonb_agg(row_obj ORDER BY created_at DESC), '[]'::jsonb)
+    INTO v_alerts
+    FROM (
+      SELECT jsonb_build_object(
+        'id', l.id,
+        'serviceId', l.service_id,
+        'ticketId', l.ticket_id,
+        'phone', l.phone,
+        'alertType', l.alert_type,
+        'message', l.message,
+        'provider', l.provider,
+        'deliveryStatus', l.delivery_status,
+        'errorDetail', l.error_detail,
+        'createdAt', l.created_at
+      ) AS row_obj,
+      l.created_at
+      FROM public.sms_logs l
+      WHERE l.ticket_id = v_ticket.id
+      ORDER BY l.created_at DESC
+      LIMIT 10
+    ) sub;
+
+  SELECT provider, enabled, (NULLIF(TRIM(api_key), '') IS NOT NULL)
+    INTO v_sms_provider, v_sms_enabled, v_sms_has_key
+    FROM public.sms_settings
+   WHERE user_id = v_svc.user_id
+   LIMIT 1;
+
+  RETURN jsonb_build_object(
+    'ticket', to_jsonb(v_ticket),
+    'service', jsonb_build_object(
+      'id', v_svc.id,
+      'user_id', v_svc.user_id,
+      'name', v_svc.name,
+      'slug', v_svc.slug,
+      'category', COALESCE(v_cat_name, 'Other'),
+      'open_time', to_char(v_svc.open_time, 'HH24:MI'),
+      'close_time', to_char(v_svc.close_time, 'HH24:MI'),
+      'est_service_minutes', v_svc.est_service_minutes,
+      'status', v_svc.status
+    ),
+    'now_serving', CASE WHEN v_serving.id IS NULL THEN NULL ELSE jsonb_build_object(
+      'ticket_number', v_serving.ticket_number,
+      'started_at', COALESCE(v_serving.started_at, v_serving.called_at, v_serving.created_at),
+      'custom_est_minutes', v_serving.custom_est_minutes,
+      'extra_minutes', v_serving.extra_minutes,
+      'timer_paused', v_serving.timer_paused,
+      'paused_elapsed_sec', v_serving.paused_elapsed_sec
+    ) END,
+    'waiting_ahead', COALESCE(v_waiting_ahead, 0),
+    'latest_alerts', v_alerts,
+    'sms_provider', COALESCE(v_sms_provider, 'demo'),
+    'sms_enabled', COALESCE(v_sms_enabled, TRUE),
+    'sms_has_key', COALESCE(v_sms_has_key, FALSE)
+  );
+END;
+$$;
+
+-- Safe public QR leave-queue RPC (cancels a single waiting ticket by UUID)
+CREATE OR REPLACE FUNCTION public.leave_public_ticket(p_ticket_id UUID)
+RETURNS public.tickets
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_ticket public.tickets;
+BEGIN
+  SELECT * INTO v_ticket FROM public.tickets WHERE id = p_ticket_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Ticket not found.';
+  END IF;
+  IF v_ticket.status <> 'waiting' THEN
+    RAISE EXCEPTION 'Cannot leave queue when ticket is already %.', v_ticket.status;
+  END IF;
+
+  UPDATE public.tickets
+     SET status = 'cancelled',
+         completed_at = NOW()
+   WHERE id = p_ticket_id
+   RETURNING * INTO v_ticket;
+
+  RETURN v_ticket;
+END;
+$$;
+
 -- ============================================================================
 -- 5. ROW-LEVEL SECURITY (RLS) — ADMIN vs. CLIENT ROLE ENFORCEMENT
 -- ============================================================================
@@ -442,7 +655,7 @@ DROP POLICY IF EXISTS "services_admin_all"          ON public.services;
 
 CREATE POLICY "services_public_select_open"
   ON public.services FOR SELECT
-  USING (status = 'open');
+  USING (status IN ('open', 'paused'));
 
 CREATE POLICY "services_client_select_own"
   ON public.services FOR SELECT
@@ -571,3 +784,29 @@ CREATE POLICY "support_admin_all"
   ON public.support_tickets FOR ALL
   USING (public.is_admin())
   WITH CHECK (public.is_admin());
+
+-- ============================================================================
+-- 6. EXPLICIT ROLE GRANTS (authenticated & anon)
+-- Ensures Supabase PostgREST queries & RPCs never hit "permission denied"
+-- ============================================================================
+
+GRANT USAGE ON SCHEMA public TO anon, authenticated;
+
+GRANT SELECT ON public.service_categories, public.subscription_plans, public.services TO anon;
+GRANT INSERT ON public.support_tickets TO anon;
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO authenticated;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated;
+
+ALTER DEFAULT PRIVILEGES IN SCHEMA public
+  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO authenticated;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public
+  GRANT USAGE, SELECT ON SEQUENCES TO anon, authenticated;
+
+GRANT EXECUTE ON FUNCTION public.is_admin() TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.current_user_role() TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.join_service_queue(UUID, VARCHAR, VARCHAR, VARCHAR, INTEGER) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.get_public_service_status(VARCHAR) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.get_public_ticket_status(UUID) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.leave_public_ticket(UUID) TO anon, authenticated;
+

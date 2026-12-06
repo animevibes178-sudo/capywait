@@ -1,5 +1,6 @@
 const crypto = require("crypto");
 const { createAnonClient, createUserClient } = require("./supabase-client");
+const { toGsm7Ascii, normalizePhPhone, maskApiKey, dispatchExternalSms } = require("./sms");
 
 function formatRemainingTiming(nowServing, estServiceMinutes) {
   if (!nowServing) {
@@ -113,6 +114,22 @@ function mapTicket(row) {
   };
 }
 
+function buildSmsModeObject(provider, enabled, hasKey) {
+  const p = ["demo", "textbee", "semaphore"].includes(provider) ? provider : "demo";
+  const isRealSms = Boolean(enabled && p !== "demo" && hasKey);
+  const labelMap = {
+    demo: "Demo Mode",
+    textbee: isRealSms ? "TextBee Live" : "TextBee (No Key)",
+    semaphore: isRealSms ? "Semaphore Live" : "Semaphore (No Key)"
+  };
+  return {
+    provider: isRealSms ? p : "demo",
+    configuredProvider: p,
+    isRealSms,
+    label: labelMap[p] || "Demo Mode"
+  };
+}
+
 async function getProfileByToken(accessToken) {
   const sb = createUserClient(accessToken);
   if (!sb) {
@@ -137,7 +154,7 @@ async function getProfileByToken(accessToken) {
 
   const authUser = userData.user;
 
-  // 2) Fetch the matching profile row from public.profiles (maybeSingle avoids PGRST116 throw on 0 rows)
+  // 2) Fetch the matching profile row from public.profiles
   let { data: profile, error: profErr } = await sb
     .from("profiles")
     .select("*")
@@ -159,8 +176,7 @@ async function getProfileByToken(accessToken) {
     };
   }
 
-  // 3) If auth.users exists but public.profiles row is missing (e.g., created in Auth before trigger ran),
-  //    attempt to insert the profile row, or gracefully fall back to verified authUser metadata so login succeeds.
+  // 3) Auto-create missing profile row if user was created before trigger ran
   if (!profile) {
     console.warn(`[Supabase Profile] Missing public.profiles row for ${authUser.email} (${authUser.id}). Attempting auto-create...`);
     const fallbackFullName = String(
@@ -233,17 +249,235 @@ async function resolveCategoryId(sb, categoryName) {
   return fallback?.id || null;
 }
 
+async function getRawSmsSettings(sb, userId) {
+  const { data: row } = await sb
+    .from("sms_settings")
+    .select("*")
+    .eq("user_id", userId)
+    .maybeSingle();
+
+  const envProvider = String(process.env.SMS_PROVIDER || "demo").trim().toLowerCase();
+  const envKey = envProvider === "textbee"
+    ? String(process.env.TEXTBEE_API_KEY || "").trim()
+    : envProvider === "semaphore"
+      ? String(process.env.SEMAPHORE_API_KEY || "").trim()
+      : "";
+
+  if (!row) {
+    return {
+      provider: ["demo", "textbee", "semaphore"].includes(envProvider) ? envProvider : "demo",
+      apiKey: envKey,
+      senderName: String(process.env.SEMAPHORE_SENDER_NAME || "CAPYWAIT").trim() || "CAPYWAIT",
+      enabled: true,
+      usingEnvFallback: Boolean(envProvider !== "demo" && envKey)
+    };
+  }
+
+  const dbProvider = ["demo", "textbee", "semaphore"].includes(row.provider) ? row.provider : "demo";
+  const dbKey = String(row.api_key || "").trim();
+  let effectiveKey = dbKey;
+  if (!effectiveKey && dbProvider === "textbee") effectiveKey = String(process.env.TEXTBEE_API_KEY || "").trim();
+  if (!effectiveKey && dbProvider === "semaphore") effectiveKey = String(process.env.SEMAPHORE_API_KEY || "").trim();
+
+  return {
+    provider: dbProvider,
+    apiKey: effectiveKey,
+    senderName: String(row.sender_name || "CAPYWAIT").trim() || "CAPYWAIT",
+    enabled: Boolean(row.enabled),
+    usingEnvFallback: Boolean(!dbKey && effectiveKey)
+  };
+}
+
+async function getSanitizedSmsSettings(sb, userId) {
+  const cfg = await getRawSmsSettings(sb, userId);
+  return {
+    provider: cfg.provider,
+    hasApiKey: Boolean(cfg.apiKey),
+    maskedApiKey: maskApiKey(cfg.apiKey),
+    senderName: cfg.senderName,
+    enabled: cfg.enabled,
+    usingEnvFallback: cfg.usingEnvFallback,
+    isRealSms: Boolean(cfg.enabled && cfg.provider !== "demo" && cfg.apiKey)
+  };
+}
+
+async function saveSmsSettings(sb, userId, patch = {}) {
+  const { data: existing } = await sb
+    .from("sms_settings")
+    .select("*")
+    .eq("user_id", userId)
+    .maybeSingle();
+
+  const allowed = new Set(["demo", "textbee", "semaphore"]);
+  const provider = patch.provider !== undefined && allowed.has(String(patch.provider).trim().toLowerCase())
+    ? String(patch.provider).trim().toLowerCase()
+    : (existing ? existing.provider : "demo");
+
+  let apiKey = existing ? existing.api_key : "";
+  if (patch.clearApiKey) apiKey = "";
+  else if (patch.apiKey !== undefined && String(patch.apiKey).trim() !== "") {
+    apiKey = String(patch.apiKey).trim();
+  }
+
+  const senderName = patch.senderName !== undefined
+    ? (String(patch.senderName).trim().slice(0, 11) || "CAPYWAIT")
+    : (existing ? existing.sender_name : "CAPYWAIT");
+
+  const enabled = patch.enabled !== undefined
+    ? Boolean(patch.enabled)
+    : (existing ? Boolean(existing.enabled) : true);
+
+  const { error } = await sb
+    .from("sms_settings")
+    .upsert({
+      user_id: userId,
+      provider,
+      api_key: apiKey,
+      sender_name: senderName,
+      enabled,
+      updated_at: new Date().toISOString()
+    }, { onConflict: "user_id" });
+
+  if (error) throw new Error(error.message || "Could not save SMS settings.");
+  return getSanitizedSmsSettings(sb, userId);
+}
+
+async function sendAlert(sb, serviceRow, ticketRow, message, options = {}) {
+  const alertType = options.alertType || "general";
+  const allowDuplicate = Boolean(options.allowDuplicate);
+
+  if (!allowDuplicate && ticketRow?.id) {
+    const { data: existing } = await sb
+      .from("sms_logs")
+      .select("id")
+      .eq("ticket_id", ticketRow.id)
+      .eq("alert_type", alertType)
+      .limit(1);
+    if (existing && existing.length > 0) return null;
+  }
+
+  const cleanMessage = toGsm7Ascii(message);
+  const normalizedPhone = normalizePhPhone(ticketRow?.phone || "");
+  const cfg = await getRawSmsSettings(sb, serviceRow.user_id);
+
+  let providerUsed = "demo";
+  let deliveryStatus = "demo";
+  let errorDetail = null;
+
+  if (cfg.enabled && cfg.provider !== "demo" && cfg.apiKey && normalizedPhone) {
+    providerUsed = cfg.provider;
+    const outcome = await dispatchExternalSms({
+      provider: cfg.provider,
+      apiKey: cfg.apiKey,
+      senderName: cfg.senderName,
+      normalizedPhone,
+      cleanMessage
+    });
+    deliveryStatus = outcome.deliveryStatus;
+    errorDetail = outcome.errorDetail;
+  } else if (cfg.enabled && cfg.provider !== "demo" && !normalizedPhone) {
+    errorDetail = "Walk-in ticket has no mobile number; skipped external SMS.";
+  }
+
+  const { data: inserted, error } = await sb
+    .from("sms_logs")
+    .insert({
+      service_id: serviceRow.id,
+      ticket_id: ticketRow?.id || null,
+      phone: normalizedPhone || "Walk-in",
+      alert_type: alertType,
+      message: cleanMessage,
+      provider: providerUsed,
+      delivery_status: deliveryStatus,
+      error_detail: errorDetail
+    })
+    .select("*")
+    .single();
+
+  if (error) {
+    console.warn("[Supabase SMS Log] Insert warning:", error.message);
+    return null;
+  }
+
+  if (ticketRow?.id) {
+    await sb.from("tickets").update({ sms_alert_sent: true }).eq("id", ticketRow.id);
+  }
+
+  return {
+    id: inserted.id,
+    serviceId: inserted.service_id,
+    ticketId: inserted.ticket_id,
+    phone: inserted.phone,
+    alertType: inserted.alert_type,
+    message: inserted.message,
+    provider: inserted.provider,
+    deliveryStatus: inserted.delivery_status,
+    errorDetail: inserted.error_detail,
+    createdAt: inserted.created_at
+  };
+}
+
+async function evaluateQueueAlerts(sb, serviceRow) {
+  const { data: tickets } = await sb
+    .from("tickets")
+    .select("*")
+    .eq("service_id", serviceRow.id)
+    .in("status", ["serving", "waiting"])
+    .order("ticket_number", { ascending: true });
+
+  const all = tickets || [];
+  const nowServing = all.find((t) => t.status === "serving") || null;
+  const waiting = all.filter((t) => t.status === "waiting");
+  if (!waiting.length) return [];
+
+  const estMin = Number(serviceRow.est_service_minutes) || 15;
+  const timing = formatRemainingTiming(nowServing, estMin);
+  const triggered = [];
+
+  for (let idx = 0; idx < waiting.length; idx++) {
+    const t = waiting[idx];
+    const estWait = (nowServing ? timing.remainingCurrentMin : 0) + idx * estMin;
+
+    if (idx === 0) {
+      const a = await sendAlert(
+        sb,
+        serviceRow,
+        t,
+        `Capywait: Hi ${t.customer_name}! You are NEXT in line (Ticket #${t.ticket_number}) at ${serviceRow.name}. Get ready!`,
+        { alertType: "you_are_next" }
+      );
+      if (a) triggered.push(a);
+    }
+
+    if (estWait <= 5) {
+      const a = await sendAlert(
+        sb,
+        serviceRow,
+        t,
+        `Capywait: Hi ${t.customer_name}! About ${Math.max(1, estWait)} min(s) left - you are almost up at ${serviceRow.name} (Ticket #${t.ticket_number}). Please head back to the counter.`,
+        { alertType: "five_min_warning" }
+      );
+      if (a) triggered.push(a);
+    }
+  }
+
+  return triggered;
+}
+
 async function buildServiceQueueState(sb, svcRow) {
   const todayStart = new Date();
   todayStart.setHours(0, 0, 0, 0);
 
-  const { data: tickets } = await sb
-    .from("tickets")
-    .select("*")
-    .eq("service_id", svcRow.id)
-    .order("ticket_number", { ascending: true });
+  const [ticketsRes, smsCfg] = await Promise.all([
+    sb
+      .from("tickets")
+      .select("*")
+      .eq("service_id", svcRow.id)
+      .order("ticket_number", { ascending: true }),
+    getRawSmsSettings(sb, svcRow.user_id)
+  ]);
 
-  const all = tickets || [];
+  const all = ticketsRes.data || [];
   const nowServing = all.find((t) => t.status === "serving") || null;
   const waiting = all.filter((t) => t.status === "waiting");
   const doneToday = all.filter((t) => {
@@ -289,7 +523,7 @@ async function buildServiceQueueState(sb, svcRow) {
     servedToday: doneToday.length,
     avgActualMinutesToday,
     estWaitMinutes,
-    smsMode: { provider: "demo", configuredProvider: "demo", isRealSms: false, label: "Demo Mode" }
+    smsMode: buildSmsModeObject(smsCfg.provider, smsCfg.enabled, Boolean(smsCfg.apiKey))
   };
 }
 
@@ -322,8 +556,14 @@ module.exports = {
   mapProfile,
   mapService,
   mapTicket,
+  buildSmsModeObject,
   getProfileByToken,
   resolveCategoryId,
+  getRawSmsSettings,
+  getSanitizedSmsSettings,
+  saveSmsSettings,
+  sendAlert,
+  evaluateQueueAlerts,
   buildServiceQueueState,
   generateUniqueSlug,
   generateSupportCode

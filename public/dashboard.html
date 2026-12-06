@@ -276,7 +276,7 @@
 
       const params = new URLSearchParams(window.location.search);
       let services = [];
-      let activeServiceId = params.get("serviceId") ? Number(params.get("serviceId")) : null;
+      let activeServiceId = params.get("serviceId") ? String(params.get("serviceId")).trim() : null;
       let currentQueueState = null;
       let lastQrUrl = "";
       let pollTimer = null;
@@ -497,12 +497,12 @@
         emptyCard.hidden = true;
         dashboardBody.hidden = false;
 
-        if (!activeServiceId || !services.some((s) => s.id === activeServiceId)) {
-          activeServiceId = services[0].id;
+        if (!activeServiceId || !services.some((s) => String(s.id) === String(activeServiceId))) {
+          activeServiceId = String(services[0].id);
         }
 
         serviceSelector.innerHTML = services.map((s) =>
-          `<option value="${s.id}" ${s.id === activeServiceId ? "selected" : ""}>${window.CapyApp.escapeHtml(s.name)}</option>`
+          `<option value="${window.CapyApp.escapeHtml(s.id)}" ${String(s.id) === String(activeServiceId) ? "selected" : ""}>${window.CapyApp.escapeHtml(s.name)}</option>`
         ).join("");
 
         return true;
@@ -620,7 +620,7 @@
       async function fetchActiveQueue() {
         if (!activeServiceId) return;
         try {
-          const state = await window.CapyApp.api(`/api/services/${activeServiceId}`);
+          const state = await window.CapyApp.api(`/api/services/${encodeURIComponent(activeServiceId)}`);
           renderQueueState(state);
         } catch (err) {
           console.error(err);
@@ -633,7 +633,7 @@
       async function patchCurrentTime(payload, toastMessage) {
         if (!activeServiceId || !currentQueueState?.nowServing) return;
         try {
-          const updated = await window.CapyApp.api(`/api/services/${activeServiceId}/current-time`, {
+          const updated = await window.CapyApp.api(`/api/services/${encodeURIComponent(activeServiceId)}/current-time`, {
             method: "PATCH",
             body: payload
           });
@@ -736,7 +736,7 @@
         const submitBtn = document.getElementById("walkin-submit");
         submitBtn.disabled = true;
         try {
-          const data = await window.CapyApp.api(`/api/services/${activeServiceId}/walkin`, {
+          const data = await window.CapyApp.api(`/api/services/${encodeURIComponent(activeServiceId)}/walkin`, {
             method: "POST",
             body: payload
           });
@@ -755,7 +755,7 @@
       // Core Queue Actions
       // ===================================================================
       serviceSelector.addEventListener("change", () => {
-        activeServiceId = Number(serviceSelector.value);
+        activeServiceId = String(serviceSelector.value).trim();
         lastQrUrl = "";
         const nextUrl = new URL(window.location.href);
         nextUrl.searchParams.set("serviceId", activeServiceId);
@@ -768,7 +768,7 @@
         const nextStatus = currentQueueState.service.status === "open" ? "paused" : "open";
         toggleStatusBtn.disabled = true;
         try {
-          const updated = await window.CapyApp.api(`/api/services/${activeServiceId}`, {
+          const updated = await window.CapyApp.api(`/api/services/${encodeURIComponent(activeServiceId)}`, {
             method: "PATCH",
             body: { status: nextStatus }
           });
@@ -787,7 +787,7 @@
       btnMarkDone.addEventListener("click", async () => {
         btnMarkDone.disabled = true;
         try {
-          const updated = await window.CapyApp.api(`/api/services/${activeServiceId}/mark-done`, { method: "POST" });
+          const updated = await window.CapyApp.api(`/api/services/${encodeURIComponent(activeServiceId)}/mark-done`, { method: "POST" });
           renderQueueState(updated);
           window.CapyApp.toast("Customer marked as done.", "success");
         } catch (err) {
@@ -815,7 +815,7 @@
 
         btnCallNext.disabled = true;
         try {
-          const updated = await window.CapyApp.api(`/api/services/${activeServiceId}/call-next`, {
+          const updated = await window.CapyApp.api(`/api/services/${encodeURIComponent(activeServiceId)}/call-next`, {
             method: "POST",
             body
           });
@@ -843,7 +843,7 @@
       btnNotifyNext.addEventListener("click", async () => {
         btnNotifyNext.disabled = true;
         try {
-          const updated = await window.CapyApp.api(`/api/services/${activeServiceId}/notify-next`, { method: "POST" });
+          const updated = await window.CapyApp.api(`/api/services/${encodeURIComponent(activeServiceId)}/notify-next`, { method: "POST" });
           renderQueueState(updated);
           if (updated.notifiedTicket) {
             const modeNote = updated.alert?.deliveryStatus === "sent"
@@ -874,7 +874,7 @@
         if (!ok) return;
 
         try {
-          const updated = await window.CapyApp.api(`/api/services/${activeServiceId}/skip`, { method: "POST" });
+          const updated = await window.CapyApp.api(`/api/services/${encodeURIComponent(activeServiceId)}/skip`, { method: "POST" });
           renderQueueState(updated);
           window.CapyApp.toast("Ticket marked as No-Show / Skipped.", "info");
         } catch (err) {

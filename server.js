@@ -870,7 +870,7 @@ app.post("/api/auth/logout", (req, res) => {
   res.json({ ok: true });
 });
 
-app.post("/api/auth/forgot-password", (req, res) => {
+app.post("/api/auth/forgot-password", async (req, res) => {
   const email = String(req.body.email || "").trim().toLowerCase();
   const step = req.body.step || "";
   const code = String(req.body.code || "").trim();
@@ -878,6 +878,22 @@ app.post("/api/auth/forgot-password", (req, res) => {
 
   if (!validateEmail(email)) {
     return res.status(400).json({ error: "Enter a valid email address." });
+  }
+
+  if (isSupabaseConfigured()) {
+    const anon = createAnonClient();
+    const origin = `${isHttpsRequest(req) ? "https" : "http"}://${req.get("host")}`;
+    const { error } = await anon.auth.resetPasswordForEmail(email, {
+      redirectTo: `${origin}/index.html`
+    });
+    if (error) {
+      return res.status(400).json({ error: error.message || "Could not send password reset email." });
+    }
+    return res.json({
+      ok: true,
+      supabaseResetSent: true,
+      message: "Password reset email sent! Check your inbox for the reset link."
+    });
   }
 
   const userRow = db.prepare("SELECT * FROM users WHERE email = ?").get(email);
@@ -1002,10 +1018,34 @@ app.post("/api/profile/password", requireAuth, async (req, res) => {
   }
 
   if (req.sb) {
-    const { error } = await req.sb.auth.updateUser({ password: newPassword });
-    if (error) {
-      return res.status(400).json({ error: error.message || "Could not change password." });
+    if (!currentPassword) {
+      return res.status(400).json({ error: "Enter your current password." });
     }
+    const anon = createAnonClient();
+    const { data: verifyData, error: verifyErr } = await anon.auth.signInWithPassword({
+      email: req.user.email,
+      password: currentPassword
+    });
+    if (verifyErr || !verifyData?.session?.access_token) {
+      return res.status(400).json({ error: "Current password is incorrect." });
+    }
+
+    const env = getSupabaseEnv();
+    const freshToken = verifyData.session.access_token;
+    const updRes = await fetch(`${env.url.replace(/\/+$/, "")}/auth/v1/user`, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        apikey: env.anonKey,
+        Authorization: `Bearer ${freshToken}`
+      },
+      body: JSON.stringify({ password: newPassword })
+    });
+    const updBody = await updRes.json().catch(() => ({}));
+    if (!updRes.ok) {
+      return res.status(400).json({ error: updBody.msg || updBody.message || updBody.error_description || "Could not change password." });
+    }
+    setSbTokenCookie(req, res, freshToken, true);
     return res.json({ ok: true, message: "Password changed successfully." });
   }
 
@@ -1089,24 +1129,84 @@ app.patch("/api/settings", requireAuth, async (req, res) => {
   });
 });
 
-app.get("/api/sms-settings", requireAuth, (req, res) => {
+app.get("/api/sms-settings", requireAuth, requireAdmin, async (req, res) => {
+  if (req.sb) {
+    return res.json(await sbRepo.getSanitizedSmsSettings(req.sb, req.user.id));
+  }
   res.json(getSanitizedSmsSettings(req.user.id));
 });
 
-app.patch("/api/sms-settings", requireAuth, (req, res) => {
+app.patch("/api/sms-settings", requireAuth, requireAdmin, async (req, res) => {
   const { provider, apiKey, senderName, enabled, clearApiKey } = req.body || {};
   if (provider !== undefined && !["demo", "textbee", "semaphore"].includes(String(provider).toLowerCase())) {
     return res.status(400).json({ error: "Provider must be 'demo', 'textbee', or 'semaphore'." });
+  }
+  if (req.sb) {
+    try {
+      const updated = await sbRepo.saveSmsSettings(req.sb, req.user.id, { provider, apiKey, senderName, enabled, clearApiKey });
+      return res.json(updated);
+    } catch (err) {
+      return res.status(400).json({ error: err.message });
+    }
   }
   const updated = saveSmsSettings(req.user.id, { provider, apiKey, senderName, enabled, clearApiKey });
   res.json(updated);
 });
 
-app.post("/api/sms-settings/test", requireAuth, async (req, res) => {
+app.post("/api/sms-settings/test", requireAuth, requireAdmin, async (req, res) => {
   const phone = String(req.body.phone || "").trim();
   if (!phone) {
     return res.status(400).json({ error: "Enter a mobile number to receive the test SMS." });
   }
+
+  if (req.sb) {
+    const { normalizePhPhone, toGsm7Ascii, dispatchExternalSms } = require("./sms");
+    const normalizedPhone = normalizePhPhone(phone);
+    if (!normalizedPhone || normalizedPhone.replace(/[^0-9]/g, "").length < 10) {
+      return res.status(400).json({ ok: false, deliveryStatus: "failed", errorDetail: "Enter a valid mobile number (e.g. 0917 123 4567)." });
+    }
+    const savedCfg = await sbRepo.getRawSmsSettings(req.sb, req.user.id);
+    const provider = req.body.provider || savedCfg.provider;
+    const apiKey = (req.body.apiKey && String(req.body.apiKey).trim()) ? String(req.body.apiKey).trim() : savedCfg.apiKey;
+    const senderName = req.body.senderName !== undefined ? String(req.body.senderName).trim() : savedCfg.senderName;
+    const cleanMessage = toGsm7Ascii("Capywait Test SMS: Your real SMS gateway is connected and ready to alert waiting customers!");
+
+    if (provider === "demo") {
+      return res.json({
+        ok: true,
+        provider: "demo",
+        deliveryStatus: "demo",
+        phone: normalizedPhone,
+        message: cleanMessage,
+        errorDetail: null,
+        note: "Demo Mode active (simulated in-app only). Switch to TextBee or Semaphore to send real carrier SMS."
+      });
+    }
+
+    const outcome = await dispatchExternalSms({ provider, apiKey, senderName, normalizedPhone, cleanMessage });
+    const { data: firstSvc } = await req.sb.from("services").select("id").limit(1).maybeSingle();
+    if (firstSvc?.id) {
+      await req.sb.from("sms_logs").insert({
+        service_id: firstSvc.id,
+        ticket_id: null,
+        phone: normalizedPhone,
+        alert_type: "test_sms",
+        message: cleanMessage,
+        provider,
+        delivery_status: outcome.deliveryStatus,
+        error_detail: outcome.errorDetail
+      });
+    }
+    return res.status(outcome.deliveryStatus === "sent" ? 200 : 400).json({
+      ok: outcome.deliveryStatus === "sent",
+      provider,
+      deliveryStatus: outcome.deliveryStatus,
+      phone: normalizedPhone,
+      message: cleanMessage,
+      errorDetail: outcome.errorDetail
+    });
+  }
+
   const result = await sendTestSms(req.user.id, phone, {
     provider: req.body.provider,
     apiKey: req.body.apiKey,
@@ -1115,28 +1215,7 @@ app.post("/api/sms-settings/test", requireAuth, async (req, res) => {
   res.status(result.ok ? 200 : 400).json(result);
 });
 
-app.get("/api/notifications", requireAuth, (req, res) => {
-  const smsRows = db.prepare(`
-    SELECT l.id, l.service_id, l.ticket_id, l.phone, l.alert_type, l.message, l.provider, l.status, l.delivery_status, l.error_detail, l.created_at,
-           s.name AS service_name, t.ticket_number, t.customer_name
-    FROM sms_logs l
-    JOIN services s ON s.id = l.service_id
-    LEFT JOIN tickets t ON t.id = l.ticket_id
-    WHERE s.user_id = ?
-    ORDER BY l.id DESC
-    LIMIT 15
-  `).all(req.user.id);
-
-  const recentTickets = db.prepare(`
-    SELECT t.id, t.service_id, t.ticket_number, t.customer_name, t.status, t.created_at, t.called_at, t.started_at, t.completed_at,
-           s.name AS service_name
-    FROM tickets t
-    JOIN services s ON s.id = t.service_id
-    WHERE s.user_id = ? AND t.status IN ('waiting', 'serving', 'skipped', 'cancelled')
-    ORDER BY t.id DESC
-    LIMIT 10
-  `).all(req.user.id);
-
+app.get("/api/notifications", requireAuth, async (req, res) => {
   const alertLabels = {
     five_min_warning: "~5 Min Alert",
     you_are_next: "You're Next Alert",
@@ -1144,6 +1223,81 @@ app.get("/api/notifications", requireAuth, (req, res) => {
     manual_ping: "Manual Notify",
     test_sms: "Test SMS"
   };
+
+  if (req.sb) {
+    const [smsRes, ticketRes] = await Promise.all([
+      req.sb
+        .from("sms_logs")
+        .select("id, service_id, ticket_id, phone, alert_type, message, provider, delivery_status, error_detail, created_at, services(name), tickets(ticket_number, customer_name)")
+        .order("created_at", { ascending: false })
+        .limit(15),
+      req.sb
+        .from("tickets")
+        .select("id, service_id, ticket_number, customer_name, status, created_at, called_at, started_at, completed_at, services(name)")
+        .in("status", ["waiting", "serving", "skipped", "cancelled"])
+        .order("created_at", { ascending: false })
+        .limit(10)
+    ]);
+
+    const items = [];
+    (smsRes.data || []).forEach((row) => {
+      const label = alertLabels[row.alert_type] || "SMS Alert";
+      const statusSuffix = row.delivery_status === "failed" ? " (Failed)" : row.delivery_status === "sent" ? " (SMS Sent)" : "";
+      const tNum = row.tickets?.ticket_number;
+      const svcName = row.services?.name || "Service";
+      items.push({
+        id: `sms-${row.id}`,
+        type: "sms",
+        alertType: row.alert_type || "general",
+        deliveryStatus: row.delivery_status || "demo",
+        title: tNum ? `${label} -> #${tNum}${statusSuffix}` : `${label}${statusSuffix}`,
+        detail: row.error_detail ? `${row.message} [${row.error_detail}]` : row.message,
+        meta: `${svcName} · ${row.phone}`,
+        createdAt: row.created_at
+      });
+    });
+
+    (ticketRes.data || []).forEach((row) => {
+      const svcName = row.services?.name || "Service";
+      const labelMap = {
+        waiting: `New customer #${row.ticket_number} joined`,
+        serving: `Now serving #${row.ticket_number}`,
+        skipped: `Ticket #${row.ticket_number} marked No-Show`,
+        cancelled: `Ticket #${row.ticket_number} left queue`
+      };
+      items.push({
+        id: `ticket-${row.id}`,
+        type: "queue",
+        title: labelMap[row.status] || `Ticket #${row.ticket_number} updated`,
+        detail: `${row.customer_name} · ${svcName}`,
+        meta: svcName,
+        createdAt: row.completed_at || row.started_at || row.called_at || row.created_at
+      });
+    });
+
+    items.sort((a, b) => (parseTimestampMs(b.createdAt) || 0) - (parseTimestampMs(a.createdAt) || 0));
+    return res.json({ notifications: items.slice(0, 20) });
+  }
+
+  const smsRows = db.prepare(`
+    SELECT l.id, l.service_id, l.ticket_id, l.phone, l.alert_type, l.message, l.provider, l.status, l.delivery_status, l.error_detail, l.created_at,
+           s.name AS service_name, t.ticket_number, t.customer_name
+    FROM sms_logs l
+    JOIN services s ON s.id = l.service_id
+    LEFT JOIN tickets t ON t.id = l.ticket_id
+    ORDER BY l.id DESC
+    LIMIT 15
+  `).all();
+
+  const recentTickets = db.prepare(`
+    SELECT t.id, t.service_id, t.ticket_number, t.customer_name, t.status, t.created_at, t.called_at, t.started_at, t.completed_at,
+           s.name AS service_name
+    FROM tickets t
+    JOIN services s ON s.id = t.service_id
+    WHERE t.status IN ('waiting', 'serving', 'skipped', 'cancelled')
+    ORDER BY t.id DESC
+    LIMIT 10
+  `).all();
 
   const items = [];
 
@@ -1315,6 +1469,7 @@ app.get("/api/services/:id", requireAuth, requireAdmin, async (req, res) => {
       .eq("id", req.params.id)
       .single();
     if (error || !data) return res.status(404).json({ error: "Service not found." });
+    await sbRepo.evaluateQueueAlerts(req.sb, data);
     return res.json(await sbRepo.buildServiceQueueState(req.sb, data));
   }
 
@@ -1404,9 +1559,6 @@ app.delete("/api/services/:id", requireAuth, requireAdmin, async (req, res) => {
 });
 
 app.post("/api/services/:id/call-next", requireAuth, requireAdmin, requireActiveSubscription, async (req, res) => {
-  const serviceRow = getOwnedServiceOr404(req, res);
-  if (!serviceRow) return;
-
   const rawCustomEst = req.body && req.body.customEstMinutes;
   let explicitCustomEst = undefined;
   if (rawCustomEst !== undefined && rawCustomEst !== null && rawCustomEst !== "") {
@@ -1417,8 +1569,104 @@ app.post("/api/services/:id/call-next", requireAuth, requireAdmin, requireActive
     explicitCustomEst = Math.round(parsed);
   }
   const startPaused = Boolean(req.body && req.body.startPaused);
-
   const nowStr = nowIso();
+
+  if (req.sb) {
+    const { data: serviceRow, error: svcErr } = await req.sb
+      .from("services")
+      .select("*, service_categories(name)")
+      .eq("id", req.params.id)
+      .maybeSingle();
+    if (svcErr || !serviceRow) return res.status(404).json({ error: "Service not found." });
+
+    const { data: current } = await req.sb
+      .from("tickets")
+      .select("*")
+      .eq("service_id", serviceRow.id)
+      .eq("status", "serving")
+      .order("ticket_number", { ascending: true })
+      .limit(1)
+      .maybeSingle();
+
+    if (current) {
+      const finishedTiming = sbRepo.formatRemainingTiming(current, serviceRow.est_service_minutes);
+      const { error: doneErr } = await req.sb
+        .from("tickets")
+        .update({
+          status: "done",
+          completed_at: nowStr,
+          actual_duration_sec: finishedTiming.elapsedSec,
+          timer_paused: false
+        })
+        .eq("id", current.id);
+      if (doneErr) return res.status(400).json({ error: doneErr.message });
+    }
+
+    const { data: nextWaiting } = await req.sb
+      .from("tickets")
+      .select("*")
+      .eq("service_id", serviceRow.id)
+      .eq("status", "waiting")
+      .order("ticket_number", { ascending: true })
+      .limit(1)
+      .maybeSingle();
+
+    if (!current && !nextWaiting) {
+      return res.status(400).json({ error: "No customers are waiting in the queue right now." });
+    }
+
+    let promotedTicket = null;
+    if (nextWaiting) {
+      const finalCustomEst = explicitCustomEst !== undefined
+        ? explicitCustomEst
+        : (nextWaiting.custom_est_minutes !== null && nextWaiting.custom_est_minutes !== undefined
+          ? nextWaiting.custom_est_minutes
+          : null);
+
+      const { data: updatedNext, error: nextErr } = await req.sb
+        .from("tickets")
+        .update({
+          status: "serving",
+          called_at: nowStr,
+          started_at: nowStr,
+          custom_est_minutes: finalCustomEst,
+          extra_minutes: 0,
+          timer_paused: startPaused,
+          paused_elapsed_sec: 0
+        })
+        .eq("id", nextWaiting.id)
+        .select("*")
+        .single();
+      if (nextErr) return res.status(400).json({ error: nextErr.message });
+      promotedTicket = updatedNext;
+    }
+
+    const alertsTriggered = [];
+    if (promotedTicket) {
+      const turnAlert = await sbRepo.sendAlert(
+        req.sb,
+        serviceRow,
+        promotedTicket,
+        `Capywait: Hi ${promotedTicket.customer_name}! IT IS YOUR TURN (Ticket #${promotedTicket.ticket_number}) at ${serviceRow.name}. Please proceed to the counter now.`,
+        { alertType: "your_turn" }
+      );
+      if (turnAlert) alertsTriggered.push(turnAlert);
+    }
+
+    const queueAlerts = await sbRepo.evaluateQueueAlerts(req.sb, serviceRow);
+    alertsTriggered.push(...queueAlerts);
+
+    const state = await sbRepo.buildServiceQueueState(req.sb, serviceRow);
+    return res.json({
+      ...state,
+      promoted: sbRepo.mapTicket(promotedTicket),
+      alertsTriggered,
+      smsTriggered: alertsTriggered[0] || null
+    });
+  }
+
+  const serviceRow = getOwnedServiceOr404(req, res);
+  if (!serviceRow) return;
 
   const { hadCurrent, promotedTicket } = db.transaction(() => {
     const current = db.prepare(`
@@ -1502,6 +1750,90 @@ app.post("/api/services/:id/call-next", requireAuth, requireAdmin, requireActive
 });
 
 app.patch("/api/services/:id/current-time", requireAuth, requireAdmin, async (req, res) => {
+  if (req.sb) {
+    const { data: serviceRow, error: svcErr } = await req.sb
+      .from("services")
+      .select("*, service_categories(name)")
+      .eq("id", req.params.id)
+      .maybeSingle();
+    if (svcErr || !serviceRow) return res.status(404).json({ error: "Service not found." });
+
+    const { data: current } = await req.sb
+      .from("tickets")
+      .select("*")
+      .eq("service_id", serviceRow.id)
+      .eq("status", "serving")
+      .order("ticket_number", { ascending: true })
+      .limit(1)
+      .maybeSingle();
+
+    if (!current) {
+      return res.status(400).json({ error: "No customer is currently being served." });
+    }
+
+    const timingBefore = sbRepo.formatRemainingTiming(current, serviceRow.est_service_minutes);
+    let customEst = current.custom_est_minutes;
+    let extraMin = Number(current.extra_minutes) || 0;
+    let timerPaused = Boolean(current.timer_paused);
+    let pausedElapsedSec = Number(current.paused_elapsed_sec) || 0;
+    let startedAt = current.started_at || current.called_at || nowIso();
+
+    if (req.body.customEstMinutes !== undefined) {
+      if (req.body.customEstMinutes === null || req.body.customEstMinutes === "" || req.body.customEstMinutes === "default") {
+        customEst = null;
+        extraMin = 0;
+      } else {
+        const val = Number(req.body.customEstMinutes);
+        if (!Number.isFinite(val) || val < 1 || val > 240) {
+          return res.status(400).json({ error: "Estimated minutes must be between 1 and 240." });
+        }
+        customEst = Math.round(val);
+        extraMin = 0;
+      }
+    }
+
+    if (req.body.deltaMinutes !== undefined) {
+      const delta = Number(req.body.deltaMinutes);
+      if (!Number.isFinite(delta) || Math.abs(delta) > 120) {
+        return res.status(400).json({ error: "Invalid time adjustment." });
+      }
+      const baseMin = (customEst !== null && customEst !== undefined)
+        ? Number(customEst)
+        : Number(serviceRow.est_service_minutes);
+      const nextTarget = Math.max(1, Math.min(240, baseMin + extraMin + Math.round(delta)));
+      extraMin = nextTarget - baseMin;
+    }
+
+    if (req.body.paused !== undefined) {
+      const wantPaused = Boolean(req.body.paused);
+      if (wantPaused && !timerPaused) {
+        pausedElapsedSec = timingBefore.elapsedSec;
+        timerPaused = true;
+      } else if (!wantPaused && timerPaused) {
+        timerPaused = false;
+        startedAt = nowIso();
+      }
+    }
+
+    const { error: updErr } = await req.sb
+      .from("tickets")
+      .update({
+        custom_est_minutes: customEst,
+        extra_minutes: extraMin,
+        timer_paused: timerPaused,
+        paused_elapsed_sec: pausedElapsedSec,
+        started_at: startedAt
+      })
+      .eq("id", current.id);
+    if (updErr) return res.status(400).json({ error: updErr.message });
+
+    const alertsTriggered = await sbRepo.evaluateQueueAlerts(req.sb, serviceRow);
+    return res.json({
+      ...(await sbRepo.buildServiceQueueState(req.sb, serviceRow)),
+      alertsTriggered
+    });
+  }
+
   const serviceRow = getOwnedServiceOr404(req, res);
   if (!serviceRow) return;
 
@@ -1583,9 +1915,6 @@ app.patch("/api/services/:id/current-time", requireAuth, requireAdmin, async (re
 });
 
 app.post("/api/services/:id/walkin", requireAuth, requireAdmin, requireActiveSubscription, async (req, res) => {
-  const serviceRow = getOwnedServiceOr404(req, res);
-  if (!serviceRow) return;
-
   const customerName = String(req.body.customerName || req.body.name || "").trim();
   const rawPhone = String(req.body.mobileNumber ?? req.body.phone ?? "").trim();
   const rawCustomEst = req.body.customEstMinutes;
@@ -1605,6 +1934,41 @@ app.post("/api/services/:id/walkin", requireAuth, requireAdmin, requireActiveSub
     }
     customEst = Math.round(parsed);
   }
+
+  if (req.sb) {
+    const { data: serviceRow, error: svcErr } = await req.sb
+      .from("services")
+      .select("*, service_categories(name)")
+      .eq("id", req.params.id)
+      .maybeSingle();
+    if (svcErr || !serviceRow) return res.status(404).json({ error: "Service not found." });
+
+    const { data: created, error: rpcErr } = await req.sb.rpc("join_service_queue", {
+      p_service_id: serviceRow.id,
+      p_customer_name: customerName,
+      p_phone: rawPhone,
+      p_source: "walkin",
+      p_custom_est_minutes: customEst
+    });
+    if (rpcErr || !created) {
+      return res.status(400).json({ error: rpcErr?.message || "Could not add walk-in customer." });
+    }
+
+    // Keep walk-in tickets detached from the admin's personal client ticket list
+    await req.sb.from("tickets").update({ user_id: null }).eq("id", created.id);
+
+    const alertsTriggered = await sbRepo.evaluateQueueAlerts(req.sb, serviceRow);
+    const { data: refreshed } = await req.sb.from("tickets").select("*").eq("id", created.id).maybeSingle();
+
+    return res.status(201).json({
+      ticket: sbRepo.mapTicket(refreshed || created),
+      alertsTriggered,
+      ...(await sbRepo.buildServiceQueueState(req.sb, serviceRow))
+    });
+  }
+
+  const serviceRow = getOwnedServiceOr404(req, res);
+  if (!serviceRow) return;
 
   const nowStr = nowIso();
   const createdTicket = db.transaction(() => {
@@ -1637,6 +2001,46 @@ app.post("/api/services/:id/walkin", requireAuth, requireAdmin, requireActiveSub
 });
 
 app.post("/api/services/:id/mark-done", requireAuth, requireAdmin, async (req, res) => {
+  if (req.sb) {
+    const { data: serviceRow, error: svcErr } = await req.sb
+      .from("services")
+      .select("*, service_categories(name)")
+      .eq("id", req.params.id)
+      .maybeSingle();
+    if (svcErr || !serviceRow) return res.status(404).json({ error: "Service not found." });
+
+    const { data: current } = await req.sb
+      .from("tickets")
+      .select("*")
+      .eq("service_id", serviceRow.id)
+      .eq("status", "serving")
+      .order("ticket_number", { ascending: true })
+      .limit(1)
+      .maybeSingle();
+
+    if (!current) {
+      return res.status(400).json({ error: "No customer is currently being served." });
+    }
+
+    const finishedTiming = sbRepo.formatRemainingTiming(current, serviceRow.est_service_minutes);
+    const { error: updErr } = await req.sb
+      .from("tickets")
+      .update({
+        status: "done",
+        completed_at: nowIso(),
+        actual_duration_sec: finishedTiming.elapsedSec,
+        timer_paused: false
+      })
+      .eq("id", current.id);
+    if (updErr) return res.status(400).json({ error: updErr.message });
+
+    const alertsTriggered = await sbRepo.evaluateQueueAlerts(req.sb, serviceRow);
+    return res.json({
+      ...(await sbRepo.buildServiceQueueState(req.sb, serviceRow)),
+      alertsTriggered
+    });
+  }
+
   const serviceRow = getOwnedServiceOr404(req, res);
   if (!serviceRow) return;
 
@@ -1667,6 +2071,44 @@ app.post("/api/services/:id/mark-done", requireAuth, requireAdmin, async (req, r
 });
 
 app.post("/api/services/:id/skip", requireAuth, requireAdmin, async (req, res) => {
+  if (req.sb) {
+    const { data: serviceRow, error: svcErr } = await req.sb
+      .from("services")
+      .select("*, service_categories(name)")
+      .eq("id", req.params.id)
+      .maybeSingle();
+    if (svcErr || !serviceRow) return res.status(404).json({ error: "Service not found." });
+
+    const { data: current } = await req.sb
+      .from("tickets")
+      .select("*")
+      .eq("service_id", serviceRow.id)
+      .eq("status", "serving")
+      .order("ticket_number", { ascending: true })
+      .limit(1)
+      .maybeSingle();
+
+    if (!current) {
+      return res.status(400).json({ error: "No customer is currently being served." });
+    }
+
+    const { error: updErr } = await req.sb
+      .from("tickets")
+      .update({
+        status: "skipped",
+        completed_at: nowIso(),
+        timer_paused: false
+      })
+      .eq("id", current.id);
+    if (updErr) return res.status(400).json({ error: updErr.message });
+
+    const alertsTriggered = await sbRepo.evaluateQueueAlerts(req.sb, serviceRow);
+    return res.json({
+      ...(await sbRepo.buildServiceQueueState(req.sb, serviceRow)),
+      alertsTriggered
+    });
+  }
+
   const serviceRow = getOwnedServiceOr404(req, res);
   if (!serviceRow) return;
 
@@ -1695,6 +2137,59 @@ app.post("/api/services/:id/skip", requireAuth, requireAdmin, async (req, res) =
 });
 
 app.post("/api/services/:id/notify-next", requireAuth, requireAdmin, async (req, res) => {
+  if (req.sb) {
+    const { data: serviceRow, error: svcErr } = await req.sb
+      .from("services")
+      .select("*, service_categories(name)")
+      .eq("id", req.params.id)
+      .maybeSingle();
+    if (svcErr || !serviceRow) return res.status(404).json({ error: "Service not found." });
+
+    const [waitingRes, servingRes] = await Promise.all([
+      req.sb
+        .from("tickets")
+        .select("*")
+        .eq("service_id", serviceRow.id)
+        .eq("status", "waiting")
+        .order("ticket_number", { ascending: true })
+        .limit(1)
+        .maybeSingle(),
+      req.sb
+        .from("tickets")
+        .select("*")
+        .eq("service_id", serviceRow.id)
+        .eq("status", "serving")
+        .order("ticket_number", { ascending: true })
+        .limit(1)
+        .maybeSingle()
+    ]);
+
+    const nextWaiting = waitingRes.data;
+    if (!nextWaiting) {
+      return res.status(400).json({ error: "No customers are waiting in line to notify." });
+    }
+
+    const nowServingRow = servingRes.data;
+    const timing = sbRepo.formatRemainingTiming(nowServingRow, serviceRow.est_service_minutes);
+    const estWait = nowServingRow ? Math.min(timing.remainingCurrentMin, 5) : 1;
+    const message = `Capywait: Hi ${nextWaiting.customer_name}! You are NEXT (about ${estWait} min left) at ${serviceRow.name} (Ticket #${nextWaiting.ticket_number}). Please head to the counter soon!`;
+
+    const alert = await sbRepo.sendAlert(
+      req.sb,
+      serviceRow,
+      nextWaiting,
+      message,
+      { alertType: "manual_ping", allowDuplicate: true }
+    );
+
+    return res.json({
+      ok: true,
+      notifiedTicket: sbRepo.mapTicket(nextWaiting),
+      alert,
+      ...(await sbRepo.buildServiceQueueState(req.sb, serviceRow))
+    });
+  }
+
   const serviceRow = getOwnedServiceOr404(req, res);
   if (!serviceRow) return;
 
@@ -1741,10 +2236,86 @@ app.post("/api/services/:id/notify-next", requireAuth, requireAdmin, async (req,
 // History (Authenticated)
 // =========================================================================
 
-app.get("/api/history", requireAuth, requireAdmin, (req, res) => {
-  const serviceId = req.query.serviceId ? Number(req.query.serviceId) : null;
+app.get("/api/history", requireAuth, requireAdmin, async (req, res) => {
+  const rawServiceId = req.query.serviceId ? String(req.query.serviceId).trim() : "";
   const status = String(req.query.status || "").trim();
   const search = String(req.query.search || "").trim().toLowerCase();
+
+  if (req.sb) {
+    let query = req.sb
+      .from("tickets")
+      .select("*, services(name, est_service_minutes), sms_logs(id, message, alert_type, delivery_status, error_detail, provider, created_at)")
+      .order("created_at", { ascending: false })
+      .limit(500);
+
+    if (rawServiceId) {
+      query = query.eq("service_id", rawServiceId);
+    }
+    if (status && status !== "all") {
+      query = query.eq("status", status);
+    }
+
+    const { data, error } = await query;
+    if (error) return res.status(400).json({ error: error.message });
+
+    const history = (data || [])
+      .filter((row) => {
+        if (!search) return true;
+        const svcName = String(row.services?.name || "").toLowerCase();
+        return (
+          String(row.customer_name || "").toLowerCase().includes(search) ||
+          String(row.phone || "").toLowerCase().includes(search) ||
+          String(row.ticket_number || "").toLowerCase().includes(search) ||
+          svcName.includes(search)
+        );
+      })
+      .map((row) => {
+        let waitMinutes = null;
+        const startRef = row.called_at || row.started_at;
+        if (row.created_at && startRef) {
+          const diffMs = parseTimestampMs(startRef) - parseTimestampMs(row.created_at);
+          if (Number.isFinite(diffMs) && diffMs >= 0) {
+            waitMinutes = Math.round(diffMs / 60000);
+          }
+        }
+        const actualDurationSec = row.actual_duration_sec !== null && row.actual_duration_sec !== undefined
+          ? Number(row.actual_duration_sec)
+          : null;
+
+        const logs = Array.isArray(row.sms_logs) ? [...row.sms_logs] : [];
+        logs.sort((a, b) => (parseTimestampMs(b.created_at) || 0) - (parseTimestampMs(a.created_at) || 0));
+        const latestLog = logs[0] || null;
+
+        return {
+          id: row.id,
+          serviceId: row.service_id,
+          serviceName: row.services?.name || "Service",
+          ticketNumber: Number(row.ticket_number),
+          customerName: row.customer_name,
+          phone: row.phone || "",
+          source: row.source || "qr",
+          status: row.status,
+          smsAlertSent: Boolean(row.sms_alert_sent),
+          smsAlertType: latestLog?.alert_type || null,
+          smsDeliveryStatus: latestLog?.delivery_status || (row.sms_alert_sent ? "demo" : null),
+          smsErrorDetail: latestLog?.error_detail || null,
+          smsProvider: latestLog?.provider || null,
+          smsMessage: latestLog?.message || null,
+          smsSentAt: latestLog?.created_at || null,
+          waitMinutes,
+          actualDurationSec,
+          actualDurationMin: actualDurationSec !== null ? Math.max(1, Math.round(actualDurationSec / 60)) : null,
+          createdAt: row.created_at,
+          calledAt: row.called_at,
+          startedAt: row.started_at || row.called_at,
+          completedAt: row.completed_at
+        };
+      });
+
+    return res.json({ history });
+  }
+
+  const serviceId = rawServiceId ? Number(rawServiceId) : null;
 
   let sql = `
     SELECT t.*, s.name AS service_name, s.est_service_minutes,
@@ -1756,9 +2327,13 @@ app.get("/api/history", requireAuth, requireAdmin, (req, res) => {
            (SELECT l.created_at FROM sms_logs l WHERE l.ticket_id = t.id ORDER BY l.id DESC LIMIT 1) AS sms_sent_at
     FROM tickets t
     JOIN services s ON s.id = t.service_id
-    WHERE s.user_id = ?
+    WHERE 1=1
   `;
-  const params = [req.user.id];
+  const params = [];
+  if (req.user.role !== "admin") {
+    sql += " AND s.user_id = ?";
+    params.push(req.user.id);
+  }
 
   if (serviceId && Number.isInteger(serviceId)) {
     sql += " AND t.service_id = ?";
@@ -1823,7 +2398,37 @@ app.get("/api/history", requireAuth, requireAdmin, (req, res) => {
 // SaaS Billing & Subscription Endpoints (Authenticated)
 // =========================================================================
 
-app.get("/api/billing", requireAuth, (req, res) => {
+app.get("/api/billing", requireAuth, async (req, res) => {
+  if (req.sb) {
+    const [profRes, payRes] = await Promise.all([
+      req.sb.from("profiles").select("*").eq("id", req.user.id).single(),
+      req.sb
+        .from("payments")
+        .select("id, user_id, plan_id, amount_php, payment_method, reference_no, status, created_at")
+        .eq("user_id", req.user.id)
+        .order("created_at", { ascending: false })
+        .limit(50)
+    ]);
+
+    if (profRes.error) return res.status(400).json({ error: profRes.error.message });
+
+    const payments = (payRes.data || []).map((p) => ({
+      id: p.id,
+      plan: p.plan_id,
+      amountPhp: Number(p.amount_php),
+      paymentMethod: p.payment_method,
+      referenceNo: p.reference_no,
+      status: p.status,
+      createdAt: p.created_at
+    }));
+
+    return res.json({
+      subscription: getSubscriptionInfo(profRes.data),
+      plans: BILLING_PLANS,
+      payments
+    });
+  }
+
   const userRow = db.prepare("SELECT * FROM users WHERE id = ?").get(req.user.id);
   const payments = db.prepare(`
     SELECT id, user_id, plan, amount_php, payment_method, reference_no, status, created_at
@@ -1848,7 +2453,7 @@ app.get("/api/billing", requireAuth, (req, res) => {
   });
 });
 
-app.post("/api/billing/subscribe", requireAuth, (req, res) => {
+app.post("/api/billing/subscribe", requireAuth, async (req, res) => {
   const plan = String(req.body.plan || "").trim().toLowerCase();
   const paymentMethod = String(req.body.paymentMethod || "").trim();
   const allowedMethods = new Set(["GCash", "Maya", "Card"]);
@@ -1868,6 +2473,48 @@ app.post("/api/billing/subscribe", requireAuth, (req, res) => {
   const referenceNo = `CAPY-${year}-${suffix}`;
   const createdAt = nowIso();
   const subscriptionEndsAt = new Date(Date.now() + durationDays * 24 * 60 * 60 * 1000).toISOString();
+
+  if (req.sb) {
+    const { data: payRow, error: payErr } = await req.sb
+      .from("payments")
+      .insert({
+        user_id: req.user.id,
+        plan_id: plan,
+        amount_php: amountPhp,
+        payment_method: paymentMethod,
+        reference_no: referenceNo,
+        status: "paid"
+      })
+      .select("*")
+      .single();
+
+    if (payErr) return res.status(400).json({ error: payErr.message || "Could not record payment." });
+
+    const { data: updatedProf, error: profErr } = await req.sb
+      .from("profiles")
+      .update({
+        subscription_plan: plan,
+        subscription_ends_at: subscriptionEndsAt
+      })
+      .eq("id", req.user.id)
+      .select("*")
+      .single();
+
+    if (profErr) return res.status(400).json({ error: profErr.message || "Payment recorded, but profile update failed." });
+
+    return res.status(201).json({
+      subscription: getSubscriptionInfo(updatedProf),
+      payment: {
+        id: payRow.id,
+        plan: payRow.plan_id,
+        amountPhp: Number(payRow.amount_php),
+        paymentMethod: payRow.payment_method,
+        referenceNo: payRow.reference_no,
+        status: payRow.status,
+        createdAt: payRow.created_at
+      }
+    });
+  }
 
   /*
   // =========================================================================
@@ -1930,11 +2577,33 @@ app.post("/api/billing/subscribe", requireAuth, (req, res) => {
   });
 });
 
-app.post("/api/billing/demo-state", requireAuth, (req, res) => {
+app.post("/api/billing/demo-state", requireAuth, async (req, res) => {
   const mode = String(req.body.mode || "").trim().toLowerCase();
   const allowed = new Set(["fresh_trial", "expired_trial", "pro_monthly", "pro_yearly"]);
   if (!allowed.has(mode)) {
     return res.status(400).json({ error: "Invalid demo mode. Use fresh_trial, expired_trial, pro_monthly, or pro_yearly." });
+  }
+
+  if (req.sb) {
+    let patch = {};
+    if (mode === "fresh_trial") {
+      patch = { subscription_plan: "trial", trial_ends_at: addHoursIso(24), subscription_ends_at: null };
+    } else if (mode === "expired_trial") {
+      patch = { subscription_plan: "trial", trial_ends_at: new Date(Date.now() - 60 * 60 * 1000).toISOString(), subscription_ends_at: null };
+    } else if (mode === "pro_monthly") {
+      patch = { subscription_plan: "monthly", subscription_ends_at: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString() };
+    } else if (mode === "pro_yearly") {
+      patch = { subscription_plan: "yearly", subscription_ends_at: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString() };
+    }
+
+    const { data: updatedProf, error } = await req.sb
+      .from("profiles")
+      .update(patch)
+      .eq("id", req.user.id)
+      .select("*")
+      .single();
+    if (error) return res.status(400).json({ error: error.message });
+    return res.json({ subscription: getSubscriptionInfo(updatedProf) });
   }
 
   if (mode === "fresh_trial") {
@@ -2423,8 +3092,119 @@ app.patch("/api/admin/users/:id", requireAuth, requireAdmin, async (req, res) =>
 // Public Customer Endpoints (Zero-Login)
 // =========================================================================
 
-app.get("/api/public/services/:slug", (req, res) => {
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function buildPublicServiceFromRpc(rpcData) {
+  const svc = rpcData.service;
+  const estMin = Number(svc.est_service_minutes) || 15;
+  const nowServing = rpcData.now_serving || null;
+  const timing = sbRepo.formatRemainingTiming(nowServing, estMin);
+  const waitingCount = Number(rpcData.waiting_count) || 0;
+  const estWaitMinutes = nowServing
+    ? timing.remainingCurrentMin + waitingCount * estMin
+    : waitingCount * estMin;
+
+  return {
+    service: {
+      id: svc.id,
+      name: svc.name,
+      slug: svc.slug,
+      category: svc.category || "Other",
+      description: svc.description || "",
+      openTime: String(svc.open_time || "08:00").slice(0, 5),
+      closeTime: String(svc.close_time || "17:00").slice(0, 5),
+      estServiceMinutes: estMin,
+      status: svc.status || "open"
+    },
+    nowServingNumber: nowServing ? Number(nowServing.ticket_number) : null,
+    currentServingStartedAt: timing.startedAt,
+    currentIsOvertime: Boolean(nowServing && timing.isOvertime),
+    remainingCurrentMin: timing.remainingCurrentMin,
+    waitingCount,
+    estWaitMinutes,
+    smsMode: sbRepo.buildSmsModeObject(rpcData.sms_provider, rpcData.sms_enabled, rpcData.sms_has_key)
+  };
+}
+
+function buildPublicTicketFromRpc(rpcData) {
+  const ticketRow = rpcData.ticket;
+  const svc = rpcData.service;
+  const estMin = Number(svc.est_service_minutes) || 15;
+  const nowServing = rpcData.now_serving || null;
+  const timing = sbRepo.formatRemainingTiming(nowServing, estMin);
+  const waitingAhead = Number(rpcData.waiting_ahead) || 0;
+
+  let aheadOfYou = 0;
+  let estWaitMinutes = 0;
+  if (ticketRow.status === "waiting") {
+    aheadOfYou = waitingAhead + (nowServing ? 1 : 0);
+    estWaitMinutes = (nowServing ? timing.remainingCurrentMin : 0) + waitingAhead * estMin;
+  }
+
+  return {
+    ticket: sbRepo.mapTicket(ticketRow),
+    service: {
+      id: svc.id,
+      name: svc.name,
+      slug: svc.slug,
+      category: svc.category || "Other",
+      openTime: String(svc.open_time || "08:00").slice(0, 5),
+      closeTime: String(svc.close_time || "17:00").slice(0, 5),
+      estServiceMinutes: estMin,
+      status: svc.status || "open"
+    },
+    nowServingNumber: nowServing ? Number(nowServing.ticket_number) : null,
+    currentServingStartedAt: timing.startedAt,
+    currentTargetMinutes: timing.targetMin,
+    currentTimerPaused: timing.isPaused,
+    currentIsOvertime: Boolean(nowServing && timing.isOvertime),
+    remainingCurrentMin: timing.remainingCurrentMin,
+    aheadOfYou,
+    estWaitMinutes,
+    smsAlertSent: Boolean(ticketRow.sms_alert_sent),
+    smsMode: sbRepo.buildSmsModeObject(rpcData.sms_provider, rpcData.sms_enabled, rpcData.sms_has_key),
+    latestAlerts: Array.isArray(rpcData.latest_alerts) ? rpcData.latest_alerts : []
+  };
+}
+
+app.get("/api/public/services/:slug", async (req, res) => {
   const slug = String(req.params.slug || "").trim().toLowerCase();
+
+  if (isSupabaseConfigured()) {
+    const anon = createAnonClient();
+    const { data: rpcData, error: rpcErr } = await anon.rpc("get_public_service_status", { p_slug: slug });
+
+    if (!rpcErr) {
+      if (!rpcData) {
+        return res.status(404).json({ error: "Service not found. Check your QR code or link." });
+      }
+      return res.json(buildPublicServiceFromRpc(rpcData));
+    }
+
+    // Graceful fallback if get_public_service_status RPC has not been applied to Supabase yet
+    console.warn("[Public Service RPC] Falling back to direct query:", rpcErr.message);
+    const { data: svc, error: svcErr } = await anon
+      .from("services")
+      .select("*, service_categories(name)")
+      .eq("slug", slug)
+      .maybeSingle();
+
+    if (svcErr || !svc) {
+      return res.status(404).json({ error: "Service not found. Check your QR code or link." });
+    }
+    const mapped = sbRepo.mapService(svc);
+    return res.json({
+      service: mapped,
+      nowServingNumber: null,
+      currentServingStartedAt: null,
+      currentIsOvertime: false,
+      remainingCurrentMin: 0,
+      waitingCount: 0,
+      estWaitMinutes: 0,
+      smsMode: sbRepo.buildSmsModeObject("demo", true, false)
+    });
+  }
+
   const serviceRow = db.prepare("SELECT * FROM services WHERE slug = ?").get(slug);
   if (!serviceRow) {
     return res.status(404).json({ error: "Service not found. Check your QR code or link." });
@@ -2455,14 +3235,6 @@ app.get("/api/public/services/:slug", (req, res) => {
 
 app.post("/api/public/services/:slug/join", async (req, res) => {
   const slug = String(req.params.slug || "").trim().toLowerCase();
-  const serviceRow = db.prepare("SELECT * FROM services WHERE slug = ?").get(slug);
-  if (!serviceRow) {
-    return res.status(404).json({ error: "Service not found." });
-  }
-  if (serviceRow.status !== "open") {
-    return res.status(409).json({ error: "This queue is currently paused and not accepting new tickets." });
-  }
-
   const customerName = String(req.body.customerName || req.body.name || "").trim();
   const phone = String(req.body.phone || req.body.mobile || "").trim();
 
@@ -2471,6 +3243,66 @@ app.post("/api/public/services/:slug/join", async (req, res) => {
   }
   if (!validatePhone(phone)) {
     return res.status(400).json({ error: "Enter a valid mobile number (e.g. 0917 123 4567)." });
+  }
+
+  if (isSupabaseConfigured()) {
+    const session = await resolveSession(req);
+    const sbClient = (session && session.sb) ? session.sb : createAnonClient();
+
+    const { data: svc, error: svcErr } = await sbClient
+      .from("services")
+      .select("*, service_categories(name)")
+      .eq("slug", slug)
+      .maybeSingle();
+
+    if (svcErr || !svc) {
+      return res.status(404).json({ error: "Service not found." });
+    }
+    if (svc.status !== "open") {
+      return res.status(409).json({ error: "This queue is currently paused and not accepting new tickets." });
+    }
+
+    const { data: created, error: joinErr } = await sbClient.rpc("join_service_queue", {
+      p_service_id: svc.id,
+      p_customer_name: customerName,
+      p_phone: phone,
+      p_source: "qr",
+      p_custom_est_minutes: null
+    });
+
+    if (joinErr || !created) {
+      return res.status(400).json({ error: joinErr?.message || "Could not join queue." });
+    }
+
+    const { data: liveData } = await sbClient.rpc("get_public_ticket_status", { p_ticket_id: created.id });
+    if (liveData) {
+      return res.status(201).json(buildPublicTicketFromRpc(liveData));
+    }
+
+    // Fallback payload if get_public_ticket_status RPC is not yet installed
+    return res.status(201).json({
+      ticket: sbRepo.mapTicket(created),
+      service: sbRepo.mapService(svc),
+      nowServingNumber: null,
+      currentServingStartedAt: null,
+      currentTargetMinutes: Number(svc.est_service_minutes) || 15,
+      currentTimerPaused: false,
+      currentIsOvertime: false,
+      remainingCurrentMin: 0,
+      aheadOfYou: 0,
+      estWaitMinutes: 0,
+      smsAlertSent: false,
+      smsMode: sbRepo.buildSmsModeObject("demo", true, false),
+      latestAlerts: []
+    });
+  }
+
+  const serviceRow = db.prepare("SELECT * FROM services WHERE slug = ?").get(slug);
+  if (!serviceRow) {
+    return res.status(404).json({ error: "Service not found." });
+  }
+  if (serviceRow.status !== "open") {
+    return res.status(409).json({ error: "This queue is currently paused and not accepting new tickets." });
   }
 
   const nowStr = nowIso();
@@ -2554,6 +3386,22 @@ function buildPublicTicketPayload(ticketRow, serviceRow) {
 }
 
 app.get("/api/public/tickets/:ticketId", async (req, res) => {
+  if (isSupabaseConfigured()) {
+    const rawId = String(req.params.ticketId || "").trim();
+    if (!UUID_REGEX.test(rawId)) {
+      return res.status(400).json({ error: "Invalid ticket ID." });
+    }
+    const anon = createAnonClient();
+    const { data, error } = await anon.rpc("get_public_ticket_status", { p_ticket_id: rawId });
+    if (error) {
+      return res.status(500).json({ error: error.message || "Could not fetch ticket status. Ensure latest Supabase SQL migration is applied." });
+    }
+    if (!data) {
+      return res.status(404).json({ error: "Ticket not found." });
+    }
+    return res.json(buildPublicTicketFromRpc(data));
+  }
+
   const ticketId = Number(req.params.ticketId);
   if (!Number.isInteger(ticketId)) {
     return res.status(400).json({ error: "Invalid ticket ID." });
@@ -2578,6 +3426,23 @@ app.get("/api/public/tickets/:ticketId", async (req, res) => {
 });
 
 app.post("/api/public/tickets/:ticketId/leave", async (req, res) => {
+  if (isSupabaseConfigured()) {
+    const rawId = String(req.params.ticketId || "").trim();
+    if (!UUID_REGEX.test(rawId)) {
+      return res.status(400).json({ error: "Invalid ticket ID." });
+    }
+    const anon = createAnonClient();
+    const { error: leaveErr } = await anon.rpc("leave_public_ticket", { p_ticket_id: rawId });
+    if (leaveErr) {
+      return res.status(400).json({ error: leaveErr.message || "Could not leave queue." });
+    }
+    const { data: liveData } = await anon.rpc("get_public_ticket_status", { p_ticket_id: rawId });
+    if (!liveData) {
+      return res.status(404).json({ error: "Ticket not found." });
+    }
+    return res.json(buildPublicTicketFromRpc(liveData));
+  }
+
   const ticketId = Number(req.params.ticketId);
   if (!Number.isInteger(ticketId)) {
     return res.status(400).json({ error: "Invalid ticket ID." });
@@ -2608,10 +3473,11 @@ app.post("/api/public/tickets/:ticketId/leave", async (req, res) => {
 });
 
 // =========================================================================
-// Lightweight 15-Second Background Alert Monitor
+// Lightweight 15-Second Background Alert Monitor (SQLite local fallback)
 // =========================================================================
 
 const alertMonitorTimer = setInterval(async () => {
+  if (isSupabaseConfigured()) return;
   try {
     const activeServices = db.prepare(`
       SELECT DISTINCT s.*

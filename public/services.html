@@ -177,13 +177,13 @@
               </div>
 
               <div class="service-card-actions">
-                <a href="/dashboard.html?serviceId=${s.id}" class="btn btn-primary btn-sm">Open Dashboard</a>
+                <a href="/dashboard.html?serviceId=${encodeURIComponent(s.id)}" class="btn btn-primary btn-sm">Open Dashboard</a>
                 <button type="button" class="btn btn-secondary btn-sm" data-action="copy" data-slug="${window.CapyApp.escapeHtml(s.slug)}">Copy Link</button>
-                <button type="button" class="btn btn-secondary btn-sm" data-action="toggle" data-id="${s.id}" data-status="${s.status}">
+                <button type="button" class="btn btn-secondary btn-sm" data-action="toggle" data-id="${window.CapyApp.escapeHtml(s.id)}" data-status="${s.status}">
                   ${isOpen ? "Pause" : "Resume"}
                 </button>
-                <button type="button" class="btn btn-secondary btn-sm" data-action="edit" data-id="${s.id}">Edit</button>
-                <button type="button" class="btn btn-danger-outline btn-sm" data-action="delete" data-id="${s.id}">Delete</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-action="edit" data-id="${window.CapyApp.escapeHtml(s.id)}">Edit</button>
+                <button type="button" class="btn btn-danger-outline btn-sm" data-action="delete" data-id="${window.CapyApp.escapeHtml(s.id)}">Delete</button>
               </div>
             </article>
           `;
@@ -195,7 +195,7 @@
         if (!btn) return;
 
         const action = btn.dataset.action;
-        const id = Number(btn.dataset.id);
+        const id = String(btn.dataset.id || "").trim();
 
         if (action === "copy") {
           const url = `${window.location.origin}/join.html?service=${encodeURIComponent(btn.dataset.slug)}`;
@@ -211,7 +211,7 @@
         if (action === "toggle") {
           const nextStatus = btn.dataset.status === "open" ? "paused" : "open";
           try {
-            await window.CapyApp.api(`/api/services/${id}`, {
+            await window.CapyApp.api(`/api/services/${encodeURIComponent(id)}`, {
               method: "PATCH",
               body: { status: nextStatus }
             });
@@ -224,7 +224,7 @@
         }
 
         if (action === "edit") {
-          const svc = servicesCache.find((s) => s.id === id);
+          const svc = servicesCache.find((s) => String(s.id) === id);
           if (!svc) return;
           document.getElementById("edit-id").value = svc.id;
           document.getElementById("edit-name").value = svc.name;
@@ -239,7 +239,7 @@
         }
 
         if (action === "delete") {
-          const svc = servicesCache.find((s) => s.id === id);
+          const svc = servicesCache.find((s) => String(s.id) === id);
           const ok = await window.CapyApp.confirmModal({
             title: "Delete Service?",
             message: `Delete "${svc?.name || "this service"}" and all of its queue tickets permanently?`,
@@ -248,7 +248,7 @@
           });
           if (!ok) return;
           try {
-            await window.CapyApp.api(`/api/services/${id}`, { method: "DELETE" });
+            await window.CapyApp.api(`/api/services/${encodeURIComponent(id)}`, { method: "DELETE" });
             window.CapyApp.toast("Service deleted.", "info");
             loadServices();
           } catch (err) {
@@ -261,7 +261,7 @@
         e.preventDefault();
         editMsg.classList.remove("visible");
 
-        const id = Number(document.getElementById("edit-id").value);
+        const id = String(document.getElementById("edit-id").value || "").trim();
         const body = {
           name: document.getElementById("edit-name").value.trim(),
           category: document.getElementById("edit-category").value,
@@ -278,7 +278,7 @@
         }
 
         try {
-          await window.CapyApp.api(`/api/services/${id}`, { method: "PATCH", body });
+          await window.CapyApp.api(`/api/services/${encodeURIComponent(id)}`, { method: "PATCH", body });
           closeEditModal();
           window.CapyApp.toast("Service updated!", "success");
           loadServices();

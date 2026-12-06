@@ -27,7 +27,9 @@ async function requestResetCode(email) {
     method: "POST",
     body: { email, step: "check" }
   });
-  document.querySelector("#demo-code").textContent = `Demo verification code: ${data.demoCode}`;
+  if (data.demoCode) {
+    document.querySelector("#demo-code").textContent = `Demo verification code: ${data.demoCode}`;
+  }
   return data;
 }
 
@@ -43,7 +45,11 @@ document.querySelector("#email-form").addEventListener("submit", async (event) =
   }
 
   try {
-    await requestResetCode(accountEmail);
+    const data = await requestResetCode(accountEmail);
+    if (data && data.supabaseResetSent) {
+      setMessage(message, data.message || "Password reset link sent! Check your email inbox.", true);
+      return;
+    }
     showStep(2);
   } catch (err) {
     setMessage(message, err.message || "No account found with that email.");

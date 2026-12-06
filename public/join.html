@@ -451,11 +451,11 @@
       }
 
       function persistTicket(ticketId, serviceSlug) {
-        activeTicketId = Number(ticketId);
-        localStorage.setItem(STORAGE_KEY, String(activeTicketId));
+        activeTicketId = String(ticketId).trim();
+        localStorage.setItem(STORAGE_KEY, activeTicketId);
         const nextUrl = new URL(window.location.href);
         nextUrl.searchParams.set("service", serviceSlug || slug);
-        nextUrl.searchParams.set("ticket", String(activeTicketId));
+        nextUrl.searchParams.set("ticket", activeTicketId);
         window.history.replaceState({}, "", nextUrl);
       }
 
@@ -676,7 +676,7 @@
       async function pollTicket() {
         if (!activeTicketId) return;
         try {
-          const data = await window.CapyApp.api(`/api/public/tickets/${activeTicketId}`);
+          const data = await window.CapyApp.api(`/api/public/tickets/${encodeURIComponent(activeTicketId)}`);
           renderTicketState(data);
         } catch (err) {
           if (err.status === 404) {
@@ -706,7 +706,7 @@
       async function showTicketView(ticketId) {
         stopPolling();
         try {
-          const data = await window.CapyApp.api(`/api/public/tickets/${ticketId}`);
+          const data = await window.CapyApp.api(`/api/public/tickets/${encodeURIComponent(ticketId)}`);
           persistTicket(data.ticket.id, data.service.slug);
           stateLoading.hidden = true;
           stateError.hidden = true;
@@ -770,7 +770,7 @@
         if (!ok) return;
 
         try {
-          const data = await window.CapyApp.api(`/api/public/tickets/${activeTicketId}/leave`, { method: "POST" });
+          const data = await window.CapyApp.api(`/api/public/tickets/${encodeURIComponent(activeTicketId)}/leave`, { method: "POST" });
           renderTicketState(data);
           window.CapyApp.toast("You have left the queue.", "info");
         } catch (err) {
@@ -789,8 +789,8 @@
       const storedTicketId = localStorage.getItem(STORAGE_KEY);
       const restoreId = urlTicketId || storedTicketId;
 
-      if (restoreId && /^\d+$/.test(String(restoreId))) {
-        await showTicketView(Number(restoreId));
+      if (restoreId && /^(\d+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.test(String(restoreId).trim())) {
+        await showTicketView(String(restoreId).trim());
       } else {
         showJoinView();
       }

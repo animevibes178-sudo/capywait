@@ -155,7 +155,7 @@
             body: { name, category, description, openTime, closeTime, estServiceMinutes }
           });
           window.CapyApp.toast(`Service "${service.name}" created!`, "success");
-          window.location.href = `/dashboard.html?serviceId=${service.id}`;
+          window.location.href = `/dashboard.html?serviceId=${encodeURIComponent(service.id)}`;
         } catch (err) {
           setMsg(err.message || "Could not create service.");
           submitBtn.disabled = false;

@@ -390,10 +390,16 @@
           };
           if (smsApiKey.value.trim()) body.apiKey = smsApiKey.value.trim();
 
+          const headers = { "Content-Type": "application/json" };
+          if (window.CapySupabase) {
+            const token = await window.CapySupabase.getAccessToken();
+            if (token) headers["Authorization"] = `Bearer ${token}`;
+          }
+
           const res = await fetch("/api/sms-settings/test", {
             method: "POST",
             credentials: "same-origin",
-            headers: { "Content-Type": "application/json" },
+            headers,
             body: JSON.stringify(body)
           });
           const data = await res.json().catch(() => ({}));
