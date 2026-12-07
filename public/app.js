@@ -129,38 +129,9 @@
     `;
   }
 
-  function showPaywallModal(message) {
-    if (document.getElementById("capy-paywall-modal")) return;
-    const overlay = document.createElement("div");
-    overlay.id = "capy-paywall-modal";
-    overlay.className = "modal-overlay";
-    overlay.innerHTML = `
-      <div class="modal-card" role="dialog" aria-modal="true" style="max-width:440px;">
-        <div class="modal-header">
-          <div style="display:flex;align-items:center;gap:10px;">
-            <span class="badge badge-danger" style="padding:4px 10px;">Trial Expired</span>
-            <h3 style="margin:0;">Upgrade to Pro</h3>
-          </div>
-          <button type="button" class="modal-close" aria-label="Close">×</button>
-        </div>
-        <p style="margin:0 0 14px;color:var(--text-muted);font-size:13.5px;line-height:1.55;">
-          ${escapeHtml(message || "Your 1-day free trial has ended. Upgrade to a Monthly (₱299/mo) or Yearly (₱2,990/yr) plan to continue running queues.")}
-        </p>
-        <div style="padding:12px 14px;border-radius:14px;background:var(--blue-soft);border:1px solid var(--blue-border);font-size:12px;color:var(--text);line-height:1.5;">
-          <strong>Includes:</strong> Unlimited queues, QR & PDF standees, Hybrid timers, Walk-ins, Real SMS Gateway (TextBee & Semaphore), and CSV history.
-        </div>
-        <div class="modal-actions">
-          <button type="button" class="btn btn-secondary" data-action="close">Maybe Later</button>
-          <a href="/billing.html" class="btn btn-primary">Upgrade to Pro →</a>
-        </div>
-      </div>
-    `;
-
-    const close = () => overlay.remove();
-    overlay.querySelector(".modal-close").addEventListener("click", close);
-    overlay.querySelector('[data-action="close"]').addEventListener("click", close);
-    overlay.addEventListener("click", (e) => { if (e.target === overlay) close(); });
-    document.body.appendChild(overlay);
+  function showPaywallModal(_message) {
+    // Disabled for presentation/demo: never block actions with a trial-expired modal
+    return;
   }
 
   async function api(url, options = {}) {
@@ -188,9 +159,6 @@
     const response = await fetch(url, config);
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
-      if (response.status === 402 && data.code === "SUBSCRIPTION_REQUIRED") {
-        showPaywallModal(data.error);
-      }
       const err = new Error(data.error || `Request failed (${response.status})`);
       err.status = response.status;
       err.code = data.code;

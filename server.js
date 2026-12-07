@@ -91,7 +91,7 @@ function getSubscriptionInfo(row) {
   if (!row) return null;
   let plan = ["trial", "monthly", "yearly"].includes(row.subscription_plan)
     ? row.subscription_plan
-    : "trial";
+    : "yearly";
 
   let expiresAt = (plan === "monthly" || plan === "yearly")
     ? row.subscription_ends_at
@@ -99,18 +99,18 @@ function getSubscriptionInfo(row) {
 
   let expiresMs = parseTimestampMs(expiresAt);
   const nowMs = Date.now();
-  let isActive = Number.isFinite(expiresMs) && expiresMs > nowMs;
+  const hasFutureExpiry = Number.isFinite(expiresMs) && expiresMs > nowMs;
 
-  // Admin accounts always retain uninterrupted Pro access (never locked out by trial expiry)
-  if (row.role === "admin" && !isActive) {
-    plan = "yearly";
+  // Bypass 1-day trial expiry for all accounts so presentations/demos are never blocked
+  if (!hasFutureExpiry) {
+    plan = plan === "monthly" ? "monthly" : "yearly";
     expiresMs = nowMs + 365 * 24 * 60 * 60 * 1000;
     expiresAt = new Date(expiresMs).toISOString();
-    isActive = true;
   }
 
-  const isExpired = !isActive;
-  const remainingMs = isActive ? Math.max(0, expiresMs - nowMs) : 0;
+  const isActive = true;
+  const isExpired = false;
+  const remainingMs = Math.max(24 * 60 * 60 * 1000, expiresMs - nowMs);
 
   const planLabels = {
     trial: "1-Day Free Trial",
@@ -120,12 +120,13 @@ function getSubscriptionInfo(row) {
 
   return {
     plan,
-    planLabel: planLabels[plan] || "1-Day Free Trial",
+    planLabel: planLabels[plan] || "Pro Yearly",
     isActive,
     isExpired,
+    expired: false,
     expiresAt: expiresAt || null,
-    trialEndsAt: row.trial_ends_at || null,
-    subscriptionEndsAt: row.subscription_ends_at || null,
+    trialEndsAt: row.trial_ends_at || expiresAt || null,
+    subscriptionEndsAt: row.subscription_ends_at || expiresAt || null,
     remainingMs
   };
 }
@@ -231,18 +232,8 @@ function requireAdmin(req, res, next) {
 }
 
 function requireActiveSubscription(req, res, next) {
-  if (req.user && req.user.role === "admin") {
-    return next();
-  }
-  const subscription = getSubscriptionInfo(req.userRow);
-  if (!subscription || subscription.isExpired) {
-    return res.status(402).json({
-      error: "Your 1-day free trial has ended. Upgrade to a Monthly or Yearly plan to continue running queues.",
-      code: "SUBSCRIPTION_REQUIRED",
-      subscription
-    });
-  }
-  next();
+  // Trial paywall bypassed for all accounts so live demos and presentations are never blocked
+  return next();
 }
 
 function getSessionUser(req) {

@@ -296,18 +296,14 @@
 
       function renderSubscriptionPill(sub) {
         if (!sub || !subStatusPill || !subStatusText) return;
-        if (sub.isExpired) {
-          subStatusPill.className = "sub-pill expired";
-          subStatusText.textContent = "Trial Expired · Upgrade";
-        } else if (sub.plan === "monthly") {
+        if (sub.plan === "monthly") {
           subStatusPill.className = "sub-pill pro";
           subStatusText.textContent = "Pro Monthly";
-        } else if (sub.plan === "yearly") {
+        } else if (sub.plan === "yearly" || sub.isExpired) {
           subStatusPill.className = "sub-pill pro";
           subStatusText.textContent = "Pro Yearly";
         } else {
-          const isLow = sub.remainingMs < 4 * 60 * 60 * 1000;
-          subStatusPill.className = `sub-pill ${isLow ? "trial-low" : ""}`;
+          subStatusPill.className = "sub-pill";
           subStatusText.textContent = `1-Day Trial · ${window.CapyApp.formatRemainingTime(sub.remainingMs)}`;
         }
       }
