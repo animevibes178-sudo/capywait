@@ -89,17 +89,26 @@ const BILLING_PLANS = [
 
 function getSubscriptionInfo(row) {
   if (!row) return null;
-  const plan = ["trial", "monthly", "yearly"].includes(row.subscription_plan)
+  let plan = ["trial", "monthly", "yearly"].includes(row.subscription_plan)
     ? row.subscription_plan
     : "trial";
 
-  const expiresAt = (plan === "monthly" || plan === "yearly")
+  let expiresAt = (plan === "monthly" || plan === "yearly")
     ? row.subscription_ends_at
     : row.trial_ends_at;
 
-  const expiresMs = parseTimestampMs(expiresAt);
+  let expiresMs = parseTimestampMs(expiresAt);
   const nowMs = Date.now();
-  const isActive = Number.isFinite(expiresMs) && expiresMs > nowMs;
+  let isActive = Number.isFinite(expiresMs) && expiresMs > nowMs;
+
+  // Admin accounts always retain uninterrupted Pro access (never locked out by trial expiry)
+  if (row.role === "admin" && !isActive) {
+    plan = "yearly";
+    expiresMs = nowMs + 365 * 24 * 60 * 60 * 1000;
+    expiresAt = new Date(expiresMs).toISOString();
+    isActive = true;
+  }
+
   const isExpired = !isActive;
   const remainingMs = isActive ? Math.max(0, expiresMs - nowMs) : 0;
 
@@ -222,6 +231,9 @@ function requireAdmin(req, res, next) {
 }
 
 function requireActiveSubscription(req, res, next) {
+  if (req.user && req.user.role === "admin") {
+    return next();
+  }
   const subscription = getSubscriptionInfo(req.userRow);
   if (!subscription || subscription.isExpired) {
     return res.status(402).json({
