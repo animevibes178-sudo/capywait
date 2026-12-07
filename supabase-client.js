@@ -58,9 +58,31 @@ function createUserClient(accessToken) {
   });
 }
 
+function getSupabaseServiceKey() {
+  return cleanEnvValue(process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY);
+}
+
+/**
+ * Create a server-side-only Supabase Admin client using SUPABASE_SERVICE_ROLE_KEY.
+ * NEVER expose this client or key to browser/frontend code.
+ */
+function createServiceRoleClient() {
+  const { url } = getSupabaseEnv();
+  const serviceKey = getSupabaseServiceKey();
+  if (!url || !serviceKey || !/^https?:\/\//i.test(url)) return null;
+  return createClient(url, serviceKey, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false
+    }
+  });
+}
+
 module.exports = {
   getSupabaseEnv,
   isSupabaseConfigured,
   createAnonClient,
-  createUserClient
+  createUserClient,
+  createServiceRoleClient
 };

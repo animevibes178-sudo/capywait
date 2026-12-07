@@ -8,7 +8,7 @@ const cookieParser = require("cookie-parser");
 const cors = require("cors");
 const QRCode = require("qrcode");
 const { db, nowIso, addHoursIso } = require("./db");
-const { getSupabaseEnv, isSupabaseConfigured, createAnonClient, createUserClient } = require("./supabase-client");
+const { getSupabaseEnv, isSupabaseConfigured, createAnonClient, createUserClient, createServiceRoleClient } = require("./supabase-client");
 const sbRepo = require("./supabase-repo");
 const {
   sendSmsAlert,
@@ -739,8 +739,8 @@ app.post("/api/auth/supabase-session", async (req, res) => {
   res.json({ user: sbRepo.mapProfile(ctx.profile, getSubscriptionInfo) });
 });
 
-app.post("/api/auth/register", async (req, res) => {
-  const fullName = String(req.body.fullName || req.body.name || "").trim();
+async function handleAuthSignup(req, res) {
+  const fullName = String(req.body.full_name || req.body.fullName || req.body.name || "").trim();
   const email = String(req.body.email || "").trim().toLowerCase();
   const password = String(req.body.password || "");
   const serviceDepartment = String(req.body.serviceDepartment || "").trim();
@@ -755,34 +755,76 @@ app.post("/api/auth/register", async (req, res) => {
     return res.status(400).json({ error: "Password must be at least 6 characters." });
   }
 
-  // Live Supabase Auth signup (triggers handle_new_user in PostgreSQL -> role='client')
+  // Live Supabase Auth Admin signup (bypasses confirmation email rate limits completely)
   if (isSupabaseConfigured()) {
-    const anon = createAnonClient();
-    const { data, error } = await anon.auth.signUp({
+    const adminSb = createServiceRoleClient();
+    if (!adminSb) {
+      return res.status(500).json({
+        error: "Server is missing SUPABASE_SERVICE_ROLE_KEY. Add it to your Render environment variables to enable instant sign-up."
+      });
+    }
+
+    const { data: created, error: createErr } = await adminSb.auth.admin.createUser({
       email,
       password,
-      options: { data: { full_name: fullName } }
+      email_confirm: true,
+      user_metadata: { full_name: fullName }
     });
-    if (error) {
-      return res.status(400).json({ error: error.message || "Could not create account." });
+
+    if (createErr || !created?.user) {
+      const msg = String(createErr?.message || "Could not create account.");
+      const isConflict = /already|exists|registered/i.test(msg);
+      return res.status(isConflict ? 409 : 400).json({
+        error: isConflict ? "That email already has an account. Click Log In." : msg
+      });
     }
-    const token = data.session?.access_token;
-    if (token) {
-      const ctx = await sbRepo.getProfileByToken(token);
-      if (ctx && ctx.ok && ctx.profile) {
-        setSbTokenCookie(req, res, token, false);
-        return res.status(201).json({
-          user: sbRepo.mapProfile(ctx.profile, getSubscriptionInfo),
-          accessToken: token,
-          needsEmailConfirmation: false
-        });
-      }
-      return res.status(500).json({ error: (ctx && ctx.error) || "Account created, but failed to load profile." });
+
+    const authUser = created.user;
+    const memberSince = formatMonthYear(new Date());
+    const trialEndsAt = addHoursIso(24);
+
+    // Ensure matching public.profiles and public.sms_settings rows exist cleanly
+    const { data: profileRow, error: profErr } = await adminSb
+      .from("profiles")
+      .upsert(
+        {
+          id: authUser.id,
+          full_name: fullName,
+          email,
+          role: "client",
+          status: "active",
+          service_department: serviceDepartment,
+          member_since: memberSince,
+          subscription_plan: "trial",
+          trial_ends_at: trialEndsAt
+        },
+        { onConflict: "id" }
+      )
+      .select("*")
+      .single();
+
+    if (profErr) {
+      console.error("[Supabase Signup] Failed to upsert public.profiles:", profErr.message);
+      return res.status(500).json({ error: `Account created, but profile setup failed: ${profErr.message}` });
     }
+
+    await adminSb
+      .from("sms_settings")
+      .upsert(
+        {
+          user_id: authUser.id,
+          provider: "demo",
+          api_key: "",
+          sender_name: "CAPYWAIT",
+          enabled: true
+        },
+        { onConflict: "user_id" }
+      );
+
     return res.status(201).json({
-      user: null,
-      needsEmailConfirmation: true,
-      message: "Account created! Please check your email to confirm your account before logging in."
+      ok: true,
+      user: sbRepo.mapProfile(profileRow, getSubscriptionInfo),
+      needsEmailConfirmation: false
     });
   }
 
@@ -813,8 +855,11 @@ app.post("/api/auth/register", async (req, res) => {
   const userRow = db.prepare("SELECT * FROM users WHERE id = ?").get(result.lastInsertRowid);
   createSession(req, res, userRow.id, false);
 
-  res.status(201).json({ user: sanitizeUser(userRow) });
-});
+  res.status(201).json({ ok: true, user: sanitizeUser(userRow), needsEmailConfirmation: false });
+}
+
+app.post("/api/auth/signup", handleAuthSignup);
+app.post("/api/auth/register", handleAuthSignup);
 
 app.post("/api/auth/login", async (req, res) => {
   const email = String(req.body.email || "").trim().toLowerCase();

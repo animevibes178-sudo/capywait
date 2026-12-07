@@ -50,26 +50,24 @@ form.addEventListener("submit", async (event) => {
   try {
     if (window.CapySupabase) await window.CapySupabase.init();
 
+    // Always create the account via backend POST /api/auth/signup (instant email_confirm, no email rate limit)
+    const created = await window.CapyApp.api("/api/auth/signup", {
+      method: "POST",
+      body: { full_name: fullName, fullName, email, password }
+    });
+
     if (window.CapySupabase && window.CapySupabase.isEnabled()) {
-      const result = await window.CapySupabase.signUp(fullName, email, password);
-      if (result.needsEmailConfirmation) {
-        setMessage("Account created! Please check your email inbox to confirm your account, then Log In.", true);
-        submitBtn.disabled = false;
-        return;
-      }
-      const target = result.user?.role === "admin" ? "/dashboard.html" : "/client.html";
-      setMessage("Account created! Opening Capywait...", true);
-      window.setTimeout(() => { window.location.href = target; }, 900);
+      const result = await window.CapySupabase.signIn(email, password, true);
+      const role = result?.user?.role || created?.user?.role || "client";
+      const target = role === "admin" ? "/dashboard.html" : "/client.html";
+      setMessage("Account created! Taking you to your portal...", true);
+      window.setTimeout(() => { window.location.href = target; }, 700);
       return;
     }
 
-    const data = await window.CapyApp.api("/api/auth/register", {
-      method: "POST",
-      body: { fullName, email, password }
-    });
-    const target = data.user?.role === "admin" ? "/dashboard.html" : "/client.html";
+    const target = created.user?.role === "admin" ? "/dashboard.html" : "/client.html";
     setMessage("Account created! Taking you to your portal...", true);
-    window.setTimeout(() => { window.location.href = target; }, 900);
+    window.setTimeout(() => { window.location.href = target; }, 700);
   } catch (err) {
     setMessage(err.message || "Could not create account.");
     submitBtn.disabled = false;
